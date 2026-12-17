@@ -253,7 +253,7 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
               </button>
             </div>
           ) : (
-            <p className="scan-note">Robot armed. It waits for the entry zone.</p>
+            <p className="scan-note">Plan armed for this license.</p>
           )}
         </div>
       )}
