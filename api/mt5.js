@@ -19,6 +19,41 @@ export function cleanSession(value) {
   return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? id : "";
 }
 
+export function cleanSymbol(value) {
+  const symbol = String(value || "").trim().toUpperCase();
+  return /^[A-Z0-9._+]{3,20}$/.test(symbol) ? symbol : "";
+}
+
+export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) {
+  const id = cleanSession(sessionId);
+  const name = cleanSymbol(symbol);
+  if (!id || !name) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  let response;
+  try {
+    const url = new URL("/GetQuote", `${root}/`);
+    url.searchParams.set("id", id);
+    url.searchParams.set("symbol", name);
+    response = await fetchImpl(url, { method: "GET", headers: { accept: "application/json" } });
+  } catch {
+    return { ok: false, reason: "The live price did not come back." };
+  }
+  const text = await response.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = null;
+  }
+  if (!response.ok || data?.code) return { ok: false, reason: "The live price did not come back." };
+  const bid = Number(data?.bid ?? data?.Bid);
+  const ask = Number(data?.ask ?? data?.Ask);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) {
+    return { ok: false, reason: "The live price did not come back." };
+  }
+  return { ok: true, symbol: name, bid, ask };
+}
+
 function failureReason(code) {
   if (code === "INVALID_ACCOUNT") {
     return "The MetaTrader login was refused. Check the account, password, and server.";

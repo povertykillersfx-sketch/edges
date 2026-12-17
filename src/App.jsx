@@ -29,7 +29,7 @@ import {
   IconSymbols,
   IconTape,
 } from "./icons.jsx";
-import { ChartScanner } from "./ChartScanner.jsx";
+import { AiChartScannerCard } from "./AiChartScannerCard.jsx";
 import { ClientHome } from "./ClientHome.jsx";
 import { Landing } from "./Landing.jsx";
 import { Login } from "./Login.jsx";
@@ -606,12 +606,12 @@ export default function App() {
                   <h2 id="scanner-title">Chart scanner</h2>
                 </div>
               </header>
-              <ChartScanner
-                embedded
-                showTitle={false}
+              <AiChartScannerCard
+                email={portal.identity.email}
+                licenses={portal.keys.filter((key) => key.status === "active")}
+                licenseId={portal.identity.licenseId}
+                symbolHint={picked[0] || "XAUUSD"}
                 mt5={mt5}
-                trades={trades}
-                onExecute={(trade) => setTrades((current) => [trade, ...current])}
               />
             </section>
           )}
