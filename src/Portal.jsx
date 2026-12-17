@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LICENSE_TERMS, PLANS, SYMBOLS } from "./data.js";
 import { IdentityForm } from "./IdentityForm.jsx";
+import { releaseLicenseKey } from "./remote.js";
 import { isRemote } from "./supabase.js";
 
 const VIEWS = {
@@ -955,7 +956,23 @@ function MentorPortal({ portal, mentorId = "", onChange, onLogout }) {
           onMenu={() => setView("menu")}
         />
       ) : view === "stats" ? (
-        <KeyStats keys={keys} subscriptions={portal.subscriptions} onMenu={() => setView("menu")} />
+        <KeyStats
+          keys={keys}
+          subscriptions={portal.subscriptions}
+          onMenu={() => setView("menu")}
+          onDelete={async (key) => {
+            await releaseLicenseKey(key.id);
+            onChange({
+              ...portal,
+              keys: portal.keys.filter((item) => item.id !== key.id),
+              subscriptions: portal.subscriptions.map((item) =>
+                item.keyId === key.id && item.status !== "declined"
+                  ? { ...item, keyId: "", status: "approved" }
+                  : item
+              ),
+            });
+          }}
+        />
       ) : view === "eas" ? (
         <ManageEas
           profiles={profiles}
@@ -1890,13 +1907,29 @@ function KeyChart({ points }) {
   );
 }
 
-function KeyStats({ keys, subscriptions, onMenu }) {
+function KeyStats({ keys, subscriptions, onMenu, onDelete }) {
   const used = usedKeyIds(keys, subscriptions);
   const expired = keys.filter((item) => isExpired(item)).length;
   const rate = keys.length === 0 ? 0 : Math.round((used.size / keys.length) * 100);
   const points = chartPoints(keys, subscriptions);
   const recent = [...keys].sort((a, b) => b.at - a.at);
   const [open, setOpen] = useState(true);
+  const [pendingId, setPendingId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  async function confirmDelete(key) {
+    setBusy(true);
+    setDeleteError("");
+    try {
+      await onDelete(key);
+      setPendingId("");
+    } catch {
+      setDeleteError("The key was not deleted. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="stat-page">
@@ -2010,6 +2043,7 @@ function KeyStats({ keys, subscriptions, onMenu }) {
                     <th>EA</th>
                     <th>Plan</th>
                     <th>Status</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2020,10 +2054,35 @@ function KeyStats({ keys, subscriptions, onMenu }) {
                       <td>{item.eaName}</td>
                       <td>{planLabel(item.term)}</td>
                       <td>{keyStanding(item, used)}</td>
+                      <td>
+                        {pendingId === item.id ? (
+                          <div className="stat-delete">
+                            <p>Delete this key? This email can use a new key.</p>
+                            <button type="button" disabled={busy} onClick={() => confirmDelete(item)}>
+                              {busy ? "Deleting" : "Delete"}
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => setPendingId("")}>
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="text-btn"
+                            onClick={() => {
+                              setPendingId(item.id);
+                              setDeleteError("");
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {deleteError && <p className="form-error">{deleteError}</p>}
             </div>
           ))}
       </section>

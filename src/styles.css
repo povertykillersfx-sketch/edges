@@ -2949,6 +2949,41 @@ button {
   overflow-wrap: anywhere;
 }
 
+.stat-delete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 190px;
+}
+
+.stat-delete p {
+  width: 100%;
+  margin: 0;
+  color: #fecdd3;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.stat-delete button {
+  border: 0;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #e2e8f0;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stat-delete button:first-of-type {
+  background: #e11d48;
+  color: #fff;
+}
+
+.stat-delete button:disabled {
+  opacity: 0.6;
+}
+
 .mentor-desk .desk-nav button::after {
   content: "";
   margin-left: auto;

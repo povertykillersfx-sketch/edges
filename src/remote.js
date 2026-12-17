@@ -450,6 +450,16 @@ export async function saveKeyEmail(key) {
   if (error) throw error;
 }
 
+export async function releaseLicenseKey(keyId) {
+  if (!supabase || !keyId) return;
+  const { error } = await supabase
+    .from("subscriptions")
+    .update({ key_id: "", status: "approved" })
+    .eq("key_id", keyId)
+    .neq("status", "declined");
+  if (error) throw error;
+}
+
 export async function saveMentor(item) {
   if (!supabase || !item?.id) return;
   const { error } = await supabase.from("mentors").upsert(mentorRow(item));

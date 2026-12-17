@@ -164,9 +164,10 @@ export default function App() {
               item.deviceId
           );
           const otherPhone = Boolean(bound?.deviceId && bound.deviceId !== phone);
-          let merged = mergePortal(local, remote, { takeRemoteIdentity: !keepClient || otherPhone });
-          if (keepClient && !otherPhone) {
-            const licenseId = local.identity.licenseId;
+          const licenseId = keepClient ? local.identity.licenseId : "";
+          const keyRemoved = Boolean(licenseId) && !(remote.keys ?? []).some((item) => item.id === licenseId);
+          let merged = mergePortal(local, remote, { takeRemoteIdentity: !keepClient || otherPhone || keyRemoved });
+          if (keepClient && !otherPhone && !keyRemoved) {
             const localKey = local.keys.find((item) => item.id === licenseId);
             const keys = merged.keys.some((item) => item.id === licenseId)
               ? merged.keys
@@ -175,11 +176,25 @@ export default function App() {
                 : merged.keys;
             merged = { ...merged, identity: local.identity, keys };
           }
+          if (keyRemoved) {
+            merged = {
+              ...merged,
+              keys: merged.keys.filter((item) => item.id !== licenseId),
+              identity: { ...merged.identity, licenseId: "", profileId: "" },
+              subscriptions: merged.subscriptions.map((item) =>
+                item.keyId === licenseId && item.status !== "declined"
+                  ? { ...item, keyId: "", status: "approved" }
+                  : item
+              ),
+            };
+          }
           if (otherPhone) {
             merged = {
               ...merged,
               identity: { ...merged.identity, email: "", licenseId: "", profileId: "" },
             };
+          }
+          if (otherPhone || keyRemoved) {
             setSignedIn(false);
             setAccount("");
           }
