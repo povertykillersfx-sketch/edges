@@ -737,6 +737,40 @@ button {
   font-weight: 600;
 }
 
+.scan-result p {
+  margin: 0;
+}
+
+.scan-levels {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.scan-levels div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.scan-levels dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.scan-levels dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-levels {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .trade-list {
   list-style: none;
   margin: 16px 0 0;
@@ -3236,8 +3270,14 @@ button {
 }
 
 .app-desk .scan-result,
-.app-desk .scan-note {
+.app-desk .scan-note,
+.app-desk .scan-levels dd {
   color: #6ee7b7;
+}
+
+.app-desk .scan-levels dt,
+.app-desk .trade-levels {
+  color: #94a3b8;
 }
 
 .app-desk .action:focus-visible,

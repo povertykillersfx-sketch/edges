@@ -99,6 +99,9 @@ export function ChartScanner({ mt5, trades, onClose, onExecute, embedded = false
         side: scan.side,
         volume: lot,
         price: null,
+        stopLoss: scan.stopLoss,
+        takeProfit1: scan.takeProfit1,
+        takeProfit2: scan.takeProfit2,
         at: Date.now(),
       });
     }
@@ -204,9 +207,25 @@ export function ChartScanner({ mt5, trades, onClose, onExecute, embedded = false
       </div>
 
       {scan?.ok && (
-        <p className="scan-result">
-          {scan.symbol} · {scan.side === "buy" ? "Buy" : "Sell"} · {scan.confidence}%
-        </p>
+        <div className="scan-result">
+          <p>
+            {scan.symbol} · {scan.side === "buy" ? "Buy" : "Sell"} · {scan.confidence}%
+          </p>
+          <dl className="scan-levels">
+            <div>
+              <dt>Stop loss</dt>
+              <dd>{formatPrice(scan.symbol, scan.stopLoss)}</dd>
+            </div>
+            <div>
+              <dt>Take profit 1</dt>
+              <dd>{formatPrice(scan.symbol, scan.takeProfit1)}</dd>
+            </div>
+            <div>
+              <dt>Take profit 2</dt>
+              <dd>{formatPrice(scan.symbol, scan.takeProfit2)}</dd>
+            </div>
+          </dl>
+        </div>
       )}
       {notice && <p className={notice.tone === "good" ? "scan-note" : "form-error"}>{notice.text}</p>}
       {!mt5.connected && (
@@ -221,6 +240,12 @@ export function ChartScanner({ mt5, trades, onClose, onExecute, embedded = false
               <span>{trade.symbol}</span>
               <span>{Number(trade.volume || 0).toFixed(2)}</span>
               <span>{trade.price == null ? "Mkt" : formatPrice(trade.symbol, trade.price)}</span>
+              {trade.stopLoss != null && (
+                <span className="trade-levels">
+                  SL {formatPrice(trade.symbol, trade.stopLoss)} · TP1 {formatPrice(trade.symbol, trade.takeProfit1)} · TP2{" "}
+                  {formatPrice(trade.symbol, trade.takeProfit2)}
+                </span>
+              )}
             </li>
           ))}
         </ul>
