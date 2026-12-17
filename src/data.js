@@ -158,6 +158,7 @@ function readSubscription(item) {
     holder,
     plan: PLAN_IDS.has(item.plan) ? item.plan : "",
     keyId: typeof item.keyId === "string" ? item.keyId : "",
+    deviceId: /^[A-Za-z0-9_-]{8,80}$/.test(item.deviceId || "") ? item.deviceId : "",
     days: TERMS.includes(item.days) ? item.days : 0,
     status: item.status,
     at: typeof item.at === "number" ? item.at : 0,

@@ -75,10 +75,13 @@ create table if not exists public.subscriptions (
   holder text not null default '',
   plan text not null default '',
   key_id text not null default '',
+  device_id text not null default '',
   days integer not null default 0,
   status text not null,
   created_at timestamptz not null default now()
 );
+
+alter table public.subscriptions add column if not exists device_id text not null default '';
 
 alter table public.desk_settings enable row level security;
 alter table public.identity enable row level security;

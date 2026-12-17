@@ -6,13 +6,17 @@ import {
   loadRemotePortal,
   mergePortal,
   rememberRemote,
+  saveKeyEmail,
   saveMentor,
   saveSubscription,
   syncPortal,
 } from "./remote.js";
 import { isRemote } from "./supabase.js";
 import {
+  clientSeat,
+  deviceId,
   direction,
+  emailAlreadyUsed,
   formatElapsed,
   formatPrice,
   openSession,
@@ -148,7 +152,37 @@ export default function App() {
       .then(async (remote) => {
         if (cancel) return;
         if (remote && !isEmptyPortal(remote)) {
-          const merged = mergePortal(portalRef.current, remote, { takeRemoteIdentity: true });
+          const local = portalRef.current;
+          const keepClient =
+            accountRef.current === "app" && Boolean(local.identity?.email && local.identity?.licenseId);
+          const phone = deviceId();
+          const bound = (remote.subscriptions ?? []).find(
+            (item) =>
+              keepClient &&
+              String(item.email || "").toLowerCase() === local.identity.email.toLowerCase() &&
+              item.status !== "declined" &&
+              item.deviceId
+          );
+          const otherPhone = Boolean(bound?.deviceId && bound.deviceId !== phone);
+          let merged = mergePortal(local, remote, { takeRemoteIdentity: !keepClient || otherPhone });
+          if (keepClient && !otherPhone) {
+            const licenseId = local.identity.licenseId;
+            const localKey = local.keys.find((item) => item.id === licenseId);
+            const keys = merged.keys.some((item) => item.id === licenseId)
+              ? merged.keys
+              : localKey
+                ? [localKey, ...merged.keys]
+                : merged.keys;
+            merged = { ...merged, identity: local.identity, keys };
+          }
+          if (otherPhone) {
+            merged = {
+              ...merged,
+              identity: { ...merged.identity, email: "", licenseId: "", profileId: "" },
+            };
+            setSignedIn(false);
+            setAccount("");
+          }
           setPortal(merged);
           rememberRemote(remote);
         } else if (!isEmptyPortal(portalRef.current)) {
@@ -303,6 +337,7 @@ export default function App() {
       status: "pending",
       plan: "",
       keyId: "",
+      deviceId: "",
       days: 0,
       at: Date.now(),
     };
@@ -357,59 +392,129 @@ export default function App() {
     }));
   }
 
-  function activateLicense({ firstName, lastName, email, key, signupId }) {
-    setPortal((current) => ({
-      ...current,
-      identity: {
-        ...current.identity,
-        firstName,
-        lastName,
-        email,
-        licenseId: key.id,
-        profileId: key.profileId || current.identity.profileId,
-      },
-      keys: withKey(current.keys, key),
-      subscriptions: current.subscriptions.map((item) =>
-        item.id === signupId ? { ...item, status: "active", keyId: key.id } : item
-      ),
-    }));
+  async function deskLists() {
+    if (!isRemote) return portalRef.current;
+    const remote = await loadRemotePortal();
+    if (!remote) throw new Error("The desk did not respond.");
+    return mergePortal(portalRef.current, remote, { takeRemoteIdentity: false });
+  }
+
+  async function emailUsed(address) {
+    const local = portalRef.current;
+    if (emailAlreadyUsed(address, local.subscriptions, local.mentors)) return true;
+    if (!isRemote) return false;
+    const remote = await loadRemotePortal();
+    if (!remote) throw new Error("The desk did not respond.");
+    return emailAlreadyUsed(address, remote.subscriptions, remote.mentors);
+  }
+
+  async function claimClient({ firstName, lastName, email, key, signupId, note }) {
+    let desk;
+    try {
+      desk = await deskLists();
+    } catch {
+      return "The desk did not respond. Try again.";
+    }
+    const phone = deviceId();
+    const seat = clientSeat({
+      email,
+      key,
+      subscriptions: desk.subscriptions,
+      deviceId: phone,
+    });
+    if (!seat.ok) return seat.reason;
+    const address = email.trim();
+    const bound = key.email ? key : { ...key, email: address };
+    if (!key.email) {
+      try {
+        await saveKeyEmail(bound);
+      } catch {
+        return "The license email did not reach the desk.";
+      }
+    }
+    const given = firstName.trim();
+    const surname = lastName.trim();
+    setPortal((current) => {
+      const seen = new Set(current.subscriptions.map((item) => item.id));
+      const combined = [
+        ...current.subscriptions,
+        ...desk.subscriptions.filter((item) => item?.id && !seen.has(item.id)),
+      ];
+      let touched = false;
+      const subscriptions = combined.map((item) => {
+        const same =
+          (signupId && item.id === signupId) || item.email.toLowerCase() === address.toLowerCase();
+        if (!same || item.status === "declined") return item;
+        touched = true;
+        return { ...item, status: "active", keyId: bound.id, deviceId: phone };
+      });
+      const nextSubs = touched
+        ? subscriptions
+        : [
+            {
+              id: crypto.randomUUID(),
+              firstName: given,
+              lastName: surname,
+              email: address,
+              holder: [given, surname].filter(Boolean).join(" ") || address,
+              plan: "",
+              keyId: bound.id,
+              deviceId: phone,
+              days: 0,
+              status: "active",
+              at: Date.now(),
+            },
+            ...subscriptions,
+          ];
+      return {
+        ...current,
+        identity: {
+          ...current.identity,
+          firstName: given || current.identity.firstName,
+          lastName: surname || current.identity.lastName,
+          email: address,
+          licenseId: bound.id,
+          profileId: bound.profileId || current.identity.profileId,
+        },
+        keys: withKey(current.keys, bound),
+        subscriptions: nextSubs,
+      };
+    });
     setLoginOpen(false);
     setTab("home");
     setSignedIn(true);
     setAccount("app");
-    pushToast("License activated");
+    setMentorId("");
+    setEntry("app");
+    setPortalOpen(false);
+    if (note) pushToast(note);
+    return "";
   }
 
-  function signIn({ role, email, key, signup, mentor }) {
+  function activateLicense(payload) {
+    return claimClient({ ...payload, note: "License activated" });
+  }
+
+  async function signIn({ role, email, key, signup, mentor }) {
+    if (role === "app") {
+      return claimClient({
+        firstName: signup?.firstName || "",
+        lastName: signup?.lastName || "",
+        email,
+        key,
+        signupId: signup?.id || "",
+        note: "Signed in",
+      });
+    }
     if (role === "mentor" && mentor?.id) setMentorId(mentor.id);
     if (role !== "mentor") setMentorId("");
-    if (role !== "mentor") {
-      setPortal((current) => ({
-        ...current,
-        identity: {
-          ...current.identity,
-          firstName: signup?.firstName || current.identity.firstName,
-          lastName: signup?.lastName || current.identity.lastName,
-          email,
-          licenseId: key?.id || current.identity.licenseId,
-          profileId: key?.profileId || current.identity.profileId,
-        },
-        keys: withKey(current.keys, key),
-        subscriptions:
-          signup && key
-            ? current.subscriptions.map((item) =>
-                item.id === signup.id ? { ...item, status: "active", keyId: key.id } : item
-              )
-            : current.subscriptions,
-      }));
-    }
     setSignedIn(true);
-    setAccount(role === "mentor" ? "mentor" : role === "admin" ? "admin" : "app");
+    setAccount(role === "admin" ? "admin" : "mentor");
     setLoginOpen(false);
-    setPortalOpen(role === "mentor" || role === "admin");
-    setEntry(role === "app" ? "app" : "mentor");
+    setPortalOpen(true);
+    setEntry("mentor");
     setTab("home");
-    if (role === "app") pushToast("Signed in");
+    return "";
   }
 
   function logOut() {
@@ -539,12 +644,9 @@ export default function App() {
     return (
       <ClientHome
         onSignIn={() => enterAuth({ entry: "app", step: "signin" })}
-        onCreate={(person) => {
-          const address = person.email.trim().toLowerCase();
-          const existing = portal.subscriptions.find(
-            (item) => item.email.toLowerCase() === address && item.status === "pending"
-          );
-          return existing ?? signUp(person);
+        onCreate={async (person) => {
+          if (await emailUsed(person.email)) return { taken: true };
+          return signUp(person);
         }}
         onCheckPaid={checkApproval}
         onFindKey={findLicenseKey}
@@ -556,17 +658,21 @@ export default function App() {
   if (showLanding) {
     return (
       <Landing
-        onClient={(person) => {
+        onClient={async (person) => {
+          if (await emailUsed(person.email)) return "This email is already used.";
           const created = signUp(person);
           enterAuth({ entry: "app", step: "waiting", id: created.id });
+          return "";
         }}
-        onMentor={(person) => {
+        onMentor={async (person) => {
+          if (await emailUsed(person.email)) return "This email is already used.";
           const created = signUpMentor(person);
           enterAuth({
             entry: "mentor",
             step: created.status === "approved" ? "approved" : "waiting",
             id: created.id,
           });
+          return "";
         }}
         onSignIn={(nextEntry) => enterAuth({ entry: nextEntry, step: "signin" })}
       />
@@ -653,6 +759,7 @@ export default function App() {
             }}
             onSignup={signUp}
             onMentorSignup={signUpMentor}
+            onEmailUsed={emailUsed}
             onResetMentorPassword={resetMentorPassword}
             onActivate={activateLicense}
             onSignIn={signIn}

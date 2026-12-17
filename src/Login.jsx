@@ -54,6 +54,7 @@ export function Login({
   onClose,
   onSignup,
   onMentorSignup,
+  onEmailUsed,
   onResetMentorPassword,
   onActivate,
   onSignIn,
@@ -133,14 +134,13 @@ export function Login({
         setError("Enter your name, display name, email, contact number, and a password.");
         return;
       }
-      const existing = (mentors ?? []).find(
-        (item) => item.email.toLowerCase() === address.toLowerCase() && item.status === "pending"
-      );
-      if (existing) {
-        setSignupId(existing.id);
-        setPassword("");
-        setStep("waiting");
-        setError("");
+      try {
+        if (await onEmailUsed?.(address)) {
+          setError("This email is already used.");
+          return;
+        }
+      } catch {
+        setError("The desk did not respond. Try again.");
         return;
       }
       const created = onMentorSignup({
@@ -163,13 +163,13 @@ export function Login({
       setError("Enter your name, surname, and a valid email address.");
       return;
     }
-    const existing = (subscriptions ?? []).find(
-      (item) => item.email.toLowerCase() === address.toLowerCase() && item.status === "pending"
-    );
-    if (existing) {
-      setSignupId(existing.id);
-      setStep("waiting");
-      setError("");
+    try {
+      if (await onEmailUsed?.(address)) {
+        setError("This email is already used.");
+        return;
+      }
+    } catch {
+      setError("The desk did not respond. Try again.");
       return;
     }
     const created = onSignup({ firstName: name, lastName: surname, email: address });
@@ -222,13 +222,14 @@ export function Login({
       setError("That license key does not match this email.");
       return;
     }
-    onActivate({
+    const problem = await onActivate({
       firstName: signup.firstName || firstName.trim(),
       lastName: signup.lastName || lastName.trim(),
       email: signup.email || email.trim(),
       key: match,
       signupId: signup.id,
     });
+    if (problem) setError(problem);
   }
 
   async function signIn(event) {
@@ -314,7 +315,8 @@ export function Login({
       setError("This signup was declined.");
       return;
     }
-    onSignIn({ role: "app", email: address, key: match, signup: desk });
+    const problem = await onSignIn({ role: "app", email: address, key: match, signup: desk });
+    if (problem) setError(problem);
   }
 
   async function resetPassword(event) {
@@ -523,8 +525,10 @@ export function Login({
             <input
               type="email"
               value={email}
-              readOnly
-              aria-readonly="true"
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setError("");
+              }}
               placeholder="Email address"
               autoComplete="email"
             />

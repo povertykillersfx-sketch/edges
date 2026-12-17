@@ -51,7 +51,7 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
     }
   }
 
-  function startSignup(event) {
+  async function startSignup(event) {
     event.preventDefault();
     const firstName = name.trim();
     const lastName = surname.trim();
@@ -60,8 +60,14 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
       setError("Enter your name, surname, and a valid email address.");
       return;
     }
+    setBusy(true);
+    setError("");
     try {
-      const created = onCreate({ firstName, lastName, email: address });
+      const created = await onCreate({ firstName, lastName, email: address });
+      if (created?.taken) {
+        setError("This email is already used.");
+        return;
+      }
       if (!created?.id) {
         setError("The signup did not reach the desk. Check the connection and try again.");
         return;
@@ -72,7 +78,9 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
       setEmail(created.email || address);
       setError("");
     } catch {
-      setError("The signup did not reach the desk. Check the connection and try again.");
+      setError("The desk did not respond. Try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -108,13 +116,14 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
         setError("That license key does not match this email.");
         return;
       }
-      onActivate({
+      const problem = await onActivate({
         firstName: signup?.firstName || name.trim(),
         lastName: signup?.lastName || surname.trim(),
         email: signup?.email || email.trim(),
         key: match,
         signupId: latest.id || signup?.id,
       });
+      if (problem) setError(problem);
     } catch {
       setError("The desk did not respond. Try again.");
     } finally {
@@ -185,7 +194,7 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
                 If the prompt is not there, tap the three-dot menu and choose Install app.
               </Step>
               <Step n="5" title="Open the home-screen icon">
-                Open EA Host Hub from your home screen, then continue to Sign up.
+                Open EA Host Hub from your home screen. After you sign in once, the app opens your desk.
               </Step>
             </div>
             <div className="landing-cta">
@@ -217,7 +226,7 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
                 Tap Add. The EA Host Hub icon appears on your home screen.
               </Step>
               <Step n="5" title="Open the icon">
-                Open the app from your home screen, then continue to Sign up.
+                Open the app from your home screen. After you sign in once, it opens your desk.
               </Step>
             </div>
           </div>
@@ -258,8 +267,8 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
                   />
                 </label>
                 {error && <p className="landing-error">{error}</p>}
-                <button type="submit" className="landing-gradient">
-                  Continue to payment
+                <button type="submit" className="landing-gradient" disabled={busy}>
+                  {busy ? "Checking" : "Continue to payment"}
                 </button>
               </form>
             ) : (

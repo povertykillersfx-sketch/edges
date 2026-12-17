@@ -82,6 +82,67 @@ export function tickBook(book) {
   return next;
 }
 
+const DEVICE_KEY = "edgex.device.v1";
+
+export function deviceId() {
+  try {
+    const existing = localStorage.getItem(DEVICE_KEY);
+    if (existing && /^[A-Za-z0-9_-]{8,80}$/.test(existing)) return existing;
+    const next =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `dev${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_KEY, next);
+    return next;
+  } catch {
+    return "device-local";
+  }
+}
+
+export function emailAlreadyUsed(email, subscriptions, mentors) {
+  const address = String(email || "").trim().toLowerCase();
+  if (!address) return false;
+  const client = (subscriptions ?? []).some(
+    (item) => String(item.email || "").toLowerCase() === address && item.status !== "declined"
+  );
+  const mentor = (mentors ?? []).some(
+    (item) => String(item.email || "").toLowerCase() === address && item.status !== "declined"
+  );
+  return client || mentor;
+}
+
+export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
+  const address = String(email || "").trim().toLowerCase();
+  const rows = (subscriptions ?? []).filter(
+    (item) => String(item.email || "").toLowerCase() === address && item.status !== "declined"
+  );
+  if (key?.email && String(key.email).toLowerCase() !== address) {
+    return { ok: false, reason: "That license key does not match this email." };
+  }
+  const taken = (subscriptions ?? []).find(
+    (item) =>
+      item.keyId &&
+      key?.id &&
+      item.keyId === key.id &&
+      item.status !== "declined" &&
+      String(item.email || "").toLowerCase() !== address
+  );
+  if (taken) return { ok: false, reason: "That license key is already used." };
+  const otherKey = rows.find(
+    (item) =>
+      item.keyId &&
+      key?.id &&
+      item.keyId !== key.id &&
+      (item.status === "active" || item.status === "approved")
+  );
+  if (otherKey) return { ok: false, reason: "This email already has a license key." };
+  const bound = rows.find((item) => item.deviceId);
+  if (bound?.deviceId && phone && bound.deviceId !== phone) {
+    return { ok: false, reason: "This email is already on another device." };
+  }
+  return { ok: true };
+}
+
 export function toPolyline(points, width = 112, height = 36) {
   if (!points?.length) return "";
   const min = Math.min(...points);

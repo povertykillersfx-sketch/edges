@@ -321,12 +321,8 @@ function MentorKeys({ keys, profiles, mentorId, onPatch, onMenu }) {
     const holder = name.trim();
     const address = email.trim();
     const profile = profiles.find((item) => item.id === profileId);
-    if (!holder) {
-      setError("Enter the client name.");
-      return;
-    }
-    if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError("Enter a valid email address.");
+    if (!holder || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter the client name and the email this key belongs to.");
       return;
     }
     if (!profile) {
@@ -471,7 +467,7 @@ function MentorKeys({ keys, profiles, mentorId, onPatch, onMenu }) {
                 setEmail(event.target.value);
                 setError("");
               }}
-              placeholder="Client email (optional)"
+              placeholder="Client email"
               aria-label="Client email"
             />
             <select

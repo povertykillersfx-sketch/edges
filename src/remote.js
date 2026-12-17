@@ -79,6 +79,7 @@ function subscriptionFromRow(row) {
     holder: row.holder,
     plan: row.plan,
     keyId: row.key_id,
+    deviceId: row.device_id,
     days: Number(row.days),
     status: row.status,
     at: at(row.created_at),
@@ -168,6 +169,7 @@ function subscriptionRow(item) {
     holder: item.holder,
     plan: item.plan,
     key_id: item.keyId,
+    device_id: item.deviceId || "",
     days: item.days,
     status: item.status,
     created_at: stamp(item.at),
@@ -242,7 +244,7 @@ export function syncPlan(portal, scope = {}) {
     profiles: [],
     keys: [],
     subscriptions: portal.subscriptions ?? [],
-    identity: account === "app",
+    identity: false,
     settings: false,
   };
 }
@@ -310,9 +312,18 @@ function idList(rows) {
   return rows.map((row) => row.id).filter((id) => /^[\w-]+$/.test(id));
 }
 
+function missingDeviceColumn(error) {
+  return String(error?.message || "").includes("device_id");
+}
+
 async function upsertRows(table, rows) {
   if (rows.length === 0) return;
-  const { error } = await supabase.from(table).upsert(rows);
+  let payload = rows;
+  let { error } = await supabase.from(table).upsert(payload);
+  if (error && table === "subscriptions" && missingDeviceColumn(error)) {
+    payload = rows.map(({ device_id, ...rest }) => rest);
+    ({ error } = await supabase.from(table).upsert(payload));
+  }
   if (error) throw error;
 }
 
@@ -366,7 +377,7 @@ const seenSubscriptions = new Map();
 const seenMentors = new Map();
 
 function subscriptionStamp(item) {
-  return [item.status, item.keyId || "", item.email || ""].join("|");
+  return [item.status, item.keyId || "", item.email || "", item.deviceId || ""].join("|");
 }
 
 function mentorStamp(item) {
@@ -419,9 +430,20 @@ export function mergePortal(local, remote, { takeRemoteIdentity = false } = {}) 
 
 export async function saveSubscription(item) {
   if (!supabase || !item?.id) return;
-  const { error } = await supabase.from("subscriptions").upsert(subscriptionRow(item));
+  const row = subscriptionRow(item);
+  let { error } = await supabase.from("subscriptions").upsert(row);
+  if (error && missingDeviceColumn(error)) {
+    const { device_id, ...plain } = row;
+    ({ error } = await supabase.from("subscriptions").upsert(plain));
+  }
   if (error) throw error;
   if (seenReady) seenSubscriptions.set(item.id, subscriptionStamp(item));
+}
+
+export async function saveKeyEmail(key) {
+  if (!supabase || !key?.id || !key.email) return;
+  const { error } = await supabase.from("license_keys").update({ email: key.email }).eq("id", key.id);
+  if (error) throw error;
 }
 
 export async function saveMentor(item) {

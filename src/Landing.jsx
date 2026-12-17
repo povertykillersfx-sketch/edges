@@ -209,7 +209,7 @@ function AuthModal({ mode, busy, error, onClose, onClient, onMentor, onSignIn })
       onClient(null, "Enter your name, surname, and a valid email address.");
       return;
     }
-    onClient({ firstName, lastName, email: address });
+    await onClient({ firstName, lastName, email: address });
   }
 
   return (
@@ -318,7 +318,10 @@ export function Landing({ onClient, onMentor, onSignIn }) {
     setBusy(true);
     setError("");
     try {
-      await onMentor(person);
+      const issue = await onMentor(person);
+      if (issue) setError(issue);
+    } catch {
+      setError("The desk did not respond. Try again.");
     } finally {
       setBusy(false);
     }
@@ -625,13 +628,21 @@ export function Landing({ onClient, onMentor, onSignIn }) {
           onClose={() => {
             if (!busy) setMode("");
           }}
-          onClient={(person, problem) => {
+          onClient={async (person, problem) => {
             if (!person) {
               setError(problem);
               return;
             }
+            setBusy(true);
             setError("");
-            onClient(person);
+            try {
+              const issue = await onClient(person);
+              if (issue) setError(issue);
+            } catch {
+              setError("The desk did not respond. Try again.");
+            } finally {
+              setBusy(false);
+            }
           }}
           onMentor={submitMentor}
           onSignIn={(next) => {
