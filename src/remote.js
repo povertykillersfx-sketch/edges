@@ -1,4 +1,4 @@
-import { normalizePortal } from "./data.js";
+import { normalizePortal, planForDevice } from "./data.js";
 import { supabase } from "./supabase.js";
 
 const BUCKET = "ea-media";
@@ -316,12 +316,17 @@ function missingDeviceColumn(error) {
   return String(error?.message || "").includes("device_id");
 }
 
+function subscriptionWithoutDeviceColumn(row) {
+  const { device_id, ...plain } = row;
+  return { ...plain, plan: planForDevice(plain.plan, device_id) };
+}
+
 async function upsertRows(table, rows) {
   if (rows.length === 0) return;
   let payload = rows;
   let { error } = await supabase.from(table).upsert(payload);
   if (error && table === "subscriptions" && missingDeviceColumn(error)) {
-    payload = rows.map(({ device_id, ...rest }) => rest);
+    payload = rows.map(subscriptionWithoutDeviceColumn);
     ({ error } = await supabase.from(table).upsert(payload));
   }
   if (error) throw error;
@@ -433,8 +438,7 @@ export async function saveSubscription(item) {
   const row = subscriptionRow(item);
   let { error } = await supabase.from("subscriptions").upsert(row);
   if (error && missingDeviceColumn(error)) {
-    const { device_id, ...plain } = row;
-    ({ error } = await supabase.from("subscriptions").upsert(plain));
+    ({ error } = await supabase.from("subscriptions").upsert(subscriptionWithoutDeviceColumn(row)));
   }
   if (error) throw error;
   if (seenReady) seenSubscriptions.set(item.id, subscriptionStamp(item));

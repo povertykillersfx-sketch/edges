@@ -76,6 +76,19 @@ export const LICENSE_TERMS = [
 ];
 const TERM_IDS = new Set(LICENSE_TERMS.map((term) => term.id));
 const PLAN_IDS = new Set(PLANS.map((plan) => plan.id));
+
+export function readDeviceId(value) {
+  return /^[A-Za-z0-9_-]{8,80}$/.test(value || "") ? value : "";
+}
+
+export function deviceFromPlan(plan) {
+  return PLAN_IDS.has(plan) ? "" : readDeviceId(plan);
+}
+
+export function planForDevice(plan, deviceId) {
+  if (PLAN_IDS.has(plan)) return plan;
+  return readDeviceId(deviceId);
+}
 const VOLUMES = [0.01, 0.1, 0.5, 1];
 const TERMS = [30, 90, 365];
 
@@ -158,7 +171,7 @@ function readSubscription(item) {
     holder,
     plan: PLAN_IDS.has(item.plan) ? item.plan : "",
     keyId: typeof item.keyId === "string" ? item.keyId : "",
-    deviceId: /^[A-Za-z0-9_-]{8,80}$/.test(item.deviceId || "") ? item.deviceId : "",
+    deviceId: readDeviceId(item.deviceId) || deviceFromPlan(item.plan),
     days: TERMS.includes(item.days) ? item.days : 0,
     status: item.status,
     at: typeof item.at === "number" ? item.at : 0,

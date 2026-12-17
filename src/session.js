@@ -119,15 +119,10 @@ export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   if (key?.email && String(key.email).toLowerCase() !== address) {
     return { ok: false, reason: "That license key does not match this email." };
   }
-  const taken = (subscriptions ?? []).find(
-    (item) =>
-      item.keyId &&
-      key?.id &&
-      item.keyId === key.id &&
-      item.status !== "declined" &&
-      String(item.email || "").toLowerCase() !== address
+  const used = (subscriptions ?? []).find(
+    (item) => item.keyId && key?.id && item.keyId === key.id && item.status !== "declined"
   );
-  if (taken) return { ok: false, reason: "That license key is already used." };
+  if (used) return { ok: false, reason: "That license key has already been used." };
   const otherKey = rows.find(
     (item) =>
       item.keyId &&
