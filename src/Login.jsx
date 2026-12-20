@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ADMIN_EMAIL, ADMIN_PASSWORD_HASH } from "./admin.js";
+import { deskForEmail } from "./session.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -306,7 +307,7 @@ export function Login({
       setError("That license key does not match this email.");
       return;
     }
-    const desk = (subscriptions ?? []).find((item) => item.email.toLowerCase() === address.toLowerCase());
+    const desk = deskForEmail(subscriptions, address);
     if (desk?.status === "pending") {
       setError("Wait for an admin to approve this signup.");
       return;

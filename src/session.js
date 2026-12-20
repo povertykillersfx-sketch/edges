@@ -111,6 +111,18 @@ export function emailAlreadyUsed(email, subscriptions, mentors) {
   return client || mentor;
 }
 
+export function deskForEmail(subscriptions, email) {
+  const address = String(email || "").trim().toLowerCase();
+  const rows = (subscriptions ?? []).filter((item) => String(item.email || "").toLowerCase() === address);
+  return (
+    rows.find((item) => item.status === "active") ||
+    rows.find((item) => item.status === "approved") ||
+    rows.find((item) => item.status === "pending") ||
+    rows.find((item) => item.status === "declined") ||
+    null
+  );
+}
+
 export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   const address = String(email || "").trim().toLowerCase();
   const rows = (subscriptions ?? []).filter(
@@ -119,23 +131,25 @@ export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   if (key?.email && String(key.email).toLowerCase() !== address) {
     return { ok: false, reason: "That license key does not match this email." };
   }
-  const used = (subscriptions ?? []).find(
+  const holders = (subscriptions ?? []).filter(
     (item) => item.keyId && key?.id && item.keyId === key.id && item.status !== "declined"
   );
-  if (used) return { ok: false, reason: "That license key has already been used." };
-  const otherKey = rows.find(
+  const foreign = holders.find((item) => String(item.email || "").toLowerCase() !== address);
+  if (foreign) return { ok: false, reason: "That license key has already been used." };
+  const own = holders.find((item) => String(item.email || "").toLowerCase() === address);
+  const bound = rows.find((item) => item.deviceId);
+  if (bound?.deviceId && phone && bound.deviceId !== phone) {
+    return { ok: false, reason: "This email is already on another device." };
+  }
+  if (own) return { ok: true, resume: true, previousKeyId: "" };
+  const previous = rows.find(
     (item) =>
       item.keyId &&
       key?.id &&
       item.keyId !== key.id &&
       (item.status === "active" || item.status === "approved")
   );
-  if (otherKey) return { ok: false, reason: "This email already has a license key." };
-  const bound = rows.find((item) => item.deviceId);
-  if (bound?.deviceId && phone && bound.deviceId !== phone) {
-    return { ok: false, reason: "This email is already on another device." };
-  }
-  return { ok: true };
+  return { ok: true, resume: false, previousKeyId: previous?.keyId || "" };
 }
 
 export function toPolyline(points, width = 112, height = 36) {

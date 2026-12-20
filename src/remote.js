@@ -460,6 +460,12 @@ export async function releaseLicenseKey(keyId) {
   if (error) throw error;
 }
 
+export async function retireLicenseKey(keyId) {
+  if (!supabase || !keyId) return;
+  const { error } = await supabase.from("license_keys").update({ status: "revoked" }).eq("id", keyId);
+  if (error) throw error;
+}
+
 export async function saveMentor(item) {
   if (!supabase || !item?.id) return;
   const { error } = await supabase.from("mentors").upsert(mentorRow(item));

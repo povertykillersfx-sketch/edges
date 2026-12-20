@@ -6,6 +6,7 @@ import {
   loadRemotePortal,
   mergePortal,
   rememberRemote,
+  retireLicenseKey,
   saveKeyEmail,
   saveMentor,
   saveSubscription,
@@ -449,52 +450,78 @@ export default function App() {
     }
     const given = firstName.trim();
     const surname = lastName.trim();
-    setPortal((current) => {
-      const seen = new Set(current.subscriptions.map((item) => item.id));
-      const combined = [
-        ...current.subscriptions,
-        ...desk.subscriptions.filter((item) => item?.id && !seen.has(item.id)),
-      ];
-      let touched = false;
-      const subscriptions = combined.map((item) => {
-        const same =
-          (signupId && item.id === signupId) || item.email.toLowerCase() === address.toLowerCase();
-        if (!same || item.status === "declined") return item;
-        touched = true;
-        return { ...item, status: "active", keyId: bound.id, deviceId: phone };
-      });
-      const nextSubs = touched
-        ? subscriptions
-        : [
-            {
-              id: crypto.randomUUID(),
-              firstName: given,
-              lastName: surname,
-              email: address,
-              holder: [given, surname].filter(Boolean).join(" ") || address,
-              plan: "",
-              keyId: bound.id,
-              deviceId: phone,
-              days: 0,
-              status: "active",
-              at: Date.now(),
-            },
-            ...subscriptions,
-          ];
-      return {
-        ...current,
-        identity: {
-          ...current.identity,
-          firstName: given || current.identity.firstName,
-          lastName: surname || current.identity.lastName,
+    const seen = new Set(portalRef.current.subscriptions.map((item) => item.id));
+    const combined = [
+      ...portalRef.current.subscriptions,
+      ...desk.subscriptions.filter((item) => item?.id && !seen.has(item.id)),
+    ];
+    const mine = combined.filter(
+      (item) => item.email.toLowerCase() === address.toLowerCase() && item.status !== "declined"
+    );
+    const seatRow =
+      mine.find((item) => item.keyId === bound.id) ||
+      mine.find((item) => item.status === "active") ||
+      mine.find((item) => signupId && item.id === signupId) ||
+      mine.find((item) => item.status === "approved") ||
+      mine[0] ||
+      null;
+    const claimed = seatRow
+      ? {
+          ...seatRow,
+          firstName: given || seatRow.firstName,
+          lastName: surname || seatRow.lastName,
+          status: "active",
+          keyId: bound.id,
+          deviceId: phone,
+        }
+      : {
+          id: crypto.randomUUID(),
+          firstName: given,
+          lastName: surname,
           email: address,
-          licenseId: bound.id,
-          profileId: bound.profileId || current.identity.profileId,
-        },
-        keys: withKey(current.keys, bound),
-        subscriptions: nextSubs,
-      };
-    });
+          holder: [given, surname].filter(Boolean).join(" ") || address,
+          plan: "",
+          keyId: bound.id,
+          deviceId: phone,
+          days: 0,
+          status: "active",
+          at: Date.now(),
+        };
+    const subscriptions = seatRow
+      ? combined.map((item) => {
+          if (item.id === claimed.id) return claimed;
+          if (item.email.toLowerCase() !== address.toLowerCase() || item.status === "declined") return item;
+          if (item.keyId && item.keyId !== bound.id) return { ...item, keyId: "" };
+          return item;
+        })
+      : [claimed, ...combined];
+    try {
+      await saveSubscription(claimed);
+      for (const item of subscriptions) {
+        if (item.id === claimed.id) continue;
+        if (item.email.toLowerCase() !== address.toLowerCase()) continue;
+        const before = combined.find((row) => row.id === item.id);
+        if (before && before.keyId !== item.keyId) await saveSubscription(item);
+      }
+      if (seat.previousKeyId && seat.previousKeyId !== bound.id) await retireLicenseKey(seat.previousKeyId);
+    } catch {
+      return "The license did not reach the desk. Try again.";
+    }
+    setPortal((current) => ({
+      ...current,
+      identity: {
+        ...current.identity,
+        firstName: given || current.identity.firstName,
+        lastName: surname || current.identity.lastName,
+        email: address,
+        licenseId: bound.id,
+        profileId: bound.profileId || current.identity.profileId,
+      },
+      keys: withKey(current.keys, bound).map((item) =>
+        seat.previousKeyId && item.id === seat.previousKeyId ? { ...item, status: "revoked" } : item
+      ),
+      subscriptions,
+    }));
     setLoginOpen(false);
     setTab("home");
     setSignedIn(true);
