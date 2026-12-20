@@ -1,4 +1,4 @@
-const DEFAULT_BASE = "http://157.230.1.186";
+const DEFAULT_BASE = "http://134.209.68.188";
 
 export function brokerBase() {
   return String(process.env.mt5_url || process.env.MT5_URL || DEFAULT_BASE).replace(/\/$/, "");
