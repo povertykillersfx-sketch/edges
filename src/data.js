@@ -1,3 +1,5 @@
+import { readClientSession, writeClientSession } from "./session.js";
+
 export const SYMBOLS = [
   { id: "EURUSD", name: "Euro / US Dollar", market: "FX" },
   { id: "GBPUSD", name: "Pound / US Dollar", market: "FX" },
@@ -265,17 +267,27 @@ export function normalizePortal(portal) {
 export function loadDesk() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
+    const data = raw ? JSON.parse(raw) : {};
     const picked = Array.isArray(data.picked)
       ? data.picked.filter((id) => KNOWN.has(id))
       : null;
     const portal = readPortal(data);
+    const savedLicense = typeof data?.portal?.identity?.licenseId === "string" ? data.portal.identity.licenseId : "";
+    const savedEmail = typeof data?.portal?.identity?.email === "string" ? data.portal.identity.email : "";
+    if (!portal.identity.licenseId && savedLicense) portal.identity.licenseId = savedLicense;
+    if (!portal.identity.email && savedEmail) portal.identity.email = savedEmail;
     const mentor = data.signedIn === true && data.account === "mentor";
     const admin = data.signedIn === true && data.account === "admin";
-    const activated = data.signedIn === true && Boolean(portal.identity.licenseId);
+    const remembered = readClientSession();
+    const activated =
+      (data.signedIn === true && Boolean(portal.identity.licenseId)) || Boolean(remembered?.licenseId);
+    if (activated && remembered && !portal.identity.licenseId) {
+      portal.identity.email = remembered.email;
+      portal.identity.licenseId = remembered.licenseId;
+    }
     const signedIn = mentor || admin || activated;
     const account = !signedIn ? "" : data.account === "mentor" || data.account === "admin" ? data.account : "app";
+    if (!raw && !signedIn) return null;
     return {
       picked,
       confirmRemove: data.confirmRemove == null ? true : Boolean(data.confirmRemove),
@@ -325,6 +337,12 @@ export function saveDesk(desk) {
             : "",
       })
     );
+    if (desk.signedIn === true && desk.account !== "mentor" && desk.account !== "admin") {
+      writeClientSession({
+        email: desk.portal?.identity?.email,
+        licenseId: desk.portal?.identity?.licenseId,
+      });
+    }
   } catch {
     // Private mode can block storage; the session still works in memory.
   }

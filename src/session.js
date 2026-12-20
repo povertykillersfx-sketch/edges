@@ -83,20 +83,102 @@ export function tickBook(book) {
 }
 
 const DEVICE_KEY = "edgex.device.v1";
+const SESSION_KEY = "edgex.session.v1";
+
+function readCookie(name) {
+  try {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeCookie(name, value) {
+  try {
+    document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {
+    // The browser can block cookies. The local copy still keeps the session.
+  }
+}
+
+function clearCookie(name) {
+  try {
+    document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+  } catch {
+    // Ignore a blocked cookie jar.
+  }
+}
+
+function validDevice(value) {
+  return /^[A-Za-z0-9_-]{8,80}$/.test(value || "") ? value : "";
+}
 
 export function deviceId() {
   try {
-    const existing = localStorage.getItem(DEVICE_KEY);
-    if (existing && /^[A-Za-z0-9_-]{8,80}$/.test(existing)) return existing;
+    const existing = validDevice(localStorage.getItem(DEVICE_KEY)) || validDevice(readCookie(DEVICE_KEY));
     const next =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      existing ||
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : `dev${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        : `dev${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
     localStorage.setItem(DEVICE_KEY, next);
+    writeCookie(DEVICE_KEY, next);
     return next;
   } catch {
+    const fromCookie = validDevice(readCookie(DEVICE_KEY));
+    if (fromCookie) return fromCookie;
     return "device-local";
   }
+}
+
+export function readClientSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY) || readCookie(SESSION_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    const email = String(data?.email || "").trim();
+    const licenseId = String(data?.licenseId || "").trim();
+    if (!email || !licenseId) return null;
+    return { email, licenseId };
+  } catch {
+    return null;
+  }
+}
+
+export function writeClientSession(session) {
+  const email = String(session?.email || "").trim();
+  const licenseId = String(session?.licenseId || "").trim();
+  if (!email || !licenseId) {
+    clearClientSession();
+    return;
+  }
+  const raw = JSON.stringify({ email, licenseId });
+  try {
+    localStorage.setItem(SESSION_KEY, raw);
+  } catch {
+    // Private mode can block storage. The cookie still keeps the session.
+  }
+  writeCookie(SESSION_KEY, raw);
+}
+
+export function clearClientSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore a blocked store.
+  }
+  clearCookie(SESSION_KEY);
+}
+
+export function clientSeatForDevice(subscriptions, keys, phone) {
+  if (!phone) return null;
+  const seat = (subscriptions ?? []).find(
+    (item) => item.status === "active" && item.deviceId === phone && item.keyId
+  );
+  if (!seat) return null;
+  const key = (keys ?? []).find((item) => item.id === seat.keyId && item.status === "active");
+  if (!key) return null;
+  return { seat, key };
 }
 
 export function emailAlreadyUsed(email, subscriptions, mentors) {
@@ -137,7 +219,8 @@ export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   const foreign = holders.find((item) => String(item.email || "").toLowerCase() !== address);
   if (foreign) return { ok: false, reason: "That license key has already been used." };
   const own = holders.find((item) => String(item.email || "").toLowerCase() === address);
-  const bound = rows.find((item) => item.deviceId);
+  const bound =
+    rows.find((item) => item.status === "active" && item.deviceId) || rows.find((item) => item.deviceId);
   if (bound?.deviceId && phone && bound.deviceId !== phone) {
     return { ok: false, reason: "This email is already on another device." };
   }

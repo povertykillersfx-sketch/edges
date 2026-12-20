@@ -14,10 +14,13 @@ import {
 } from "./remote.js";
 import { isRemote } from "./supabase.js";
 import {
+  clearClientSession,
   clientSeat,
+  clientSeatForDevice,
   deviceId,
   direction,
   emailAlreadyUsed,
+  writeClientSession,
   formatElapsed,
   formatPrice,
   openSession,
@@ -157,17 +160,21 @@ export default function App() {
           const keepClient =
             accountRef.current === "app" && Boolean(local.identity?.email && local.identity?.licenseId);
           const phone = deviceId();
-          const bound = (remote.subscriptions ?? []).find(
-            (item) =>
-              keepClient &&
-              String(item.email || "").toLowerCase() === local.identity.email.toLowerCase() &&
-              item.status !== "declined" &&
-              item.deviceId
-          );
-          const otherPhone = Boolean(bound?.deviceId && bound.deviceId !== phone);
+          const seat = keepClient
+            ? (remote.subscriptions ?? []).find(
+                (item) =>
+                  String(item.email || "").toLowerCase() === local.identity.email.toLowerCase() &&
+                  item.status === "active"
+              )
+            : null;
+          const otherPhone = Boolean(seat?.deviceId && seat.deviceId !== phone);
           const licenseId = keepClient ? local.identity.licenseId : "";
-          const keyRemoved = Boolean(licenseId) && !(remote.keys ?? []).some((item) => item.id === licenseId);
-          let merged = mergePortal(local, remote, { takeRemoteIdentity: !keepClient || otherPhone || keyRemoved });
+          const currentKey = licenseId ? (remote.keys ?? []).find((item) => item.id === licenseId) : null;
+          const keyRemoved = Boolean(licenseId) && (!currentKey || currentKey.status !== "active");
+          const resumed = clientSeatForDevice(remote.subscriptions, remote.keys, phone);
+          let merged = mergePortal(local, remote, {
+            takeRemoteIdentity: !keepClient || otherPhone || (keyRemoved && !resumed),
+          });
           if (keepClient && !otherPhone && !keyRemoved) {
             const localKey = local.keys.find((item) => item.id === licenseId);
             const keys = merged.keys.some((item) => item.id === licenseId)
@@ -177,7 +184,23 @@ export default function App() {
                 : merged.keys;
             merged = { ...merged, identity: local.identity, keys };
           }
-          if (keyRemoved) {
+          if (resumed && (!keepClient || keyRemoved) && !otherPhone) {
+            merged = {
+              ...merged,
+              identity: {
+                ...merged.identity,
+                firstName: resumed.seat.firstName || merged.identity.firstName,
+                lastName: resumed.seat.lastName || merged.identity.lastName,
+                email: resumed.seat.email,
+                licenseId: resumed.key.id,
+                profileId: resumed.key.profileId || merged.identity.profileId,
+              },
+            };
+            setSignedIn(true);
+            setAccount("app");
+            setEntry("app");
+            writeClientSession({ email: resumed.seat.email, licenseId: resumed.key.id });
+          } else if (keyRemoved && !resumed) {
             merged = {
               ...merged,
               keys: merged.keys.filter((item) => item.id !== licenseId),
@@ -195,9 +218,10 @@ export default function App() {
               identity: { ...merged.identity, email: "", licenseId: "", profileId: "" },
             };
           }
-          if (otherPhone || keyRemoved) {
+          if (otherPhone || (keyRemoved && !resumed)) {
             setSignedIn(false);
             setAccount("");
+            clearClientSession();
           }
           setPortal(merged);
           rememberRemote(remote);
