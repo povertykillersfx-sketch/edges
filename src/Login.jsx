@@ -80,7 +80,7 @@ export function Login({
   const [signupId, setSignupId] = useState(accountId || open?.id || "");
   const [firstName, setFirstName] = useState(open?.firstName ?? "");
   const [lastName, setLastName] = useState(open?.lastName ?? "");
-  const [email, setEmail] = useState(mentorEntry ? "" : (open?.email ?? ""));
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [phone, setPhone] = useState("");
@@ -347,6 +347,7 @@ export function Login({
     setError("");
     setCode("");
     setPassword("");
+    if (nextStep === "signin") setEmail("");
   }
 
   async function confirmPaid() {
@@ -530,7 +531,7 @@ export function Login({
                 setError("");
               }}
               placeholder="Email address"
-              autoComplete="email"
+              autoComplete="off"
             />
           </label>
           <label>
