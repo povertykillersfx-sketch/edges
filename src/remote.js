@@ -452,11 +452,19 @@ export async function saveKeyEmail(key) {
 
 export async function releaseLicenseKey(keyId) {
   if (!supabase || !keyId) return;
-  const { error } = await supabase
+  const released = { key_id: "", status: "approved", plan: "", device_id: "" };
+  let { error } = await supabase
     .from("subscriptions")
-    .update({ key_id: "", status: "approved" })
+    .update(released)
     .eq("key_id", keyId)
     .neq("status", "declined");
+  if (error && missingDeviceColumn(error)) {
+    ({ error } = await supabase
+      .from("subscriptions")
+      .update({ key_id: "", status: "approved", plan: "" })
+      .eq("key_id", keyId)
+      .neq("status", "declined"));
+  }
   if (error) throw error;
 }
 

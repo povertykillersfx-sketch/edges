@@ -207,7 +207,7 @@ export default function App() {
               identity: { ...merged.identity, licenseId: "", profileId: "" },
               subscriptions: merged.subscriptions.map((item) =>
                 item.keyId === licenseId && item.status !== "declined"
-                  ? { ...item, keyId: "", status: "approved" }
+                  ? { ...item, keyId: "", deviceId: "", plan: "", status: "approved" }
                   : item
               ),
             };

@@ -116,7 +116,7 @@ function validDevice(value) {
 
 export function deviceId() {
   try {
-    const existing = validDevice(localStorage.getItem(DEVICE_KEY)) || validDevice(readCookie(DEVICE_KEY));
+    const existing = validDevice(readCookie(DEVICE_KEY)) || validDevice(localStorage.getItem(DEVICE_KEY));
     const next =
       existing ||
       (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -219,8 +219,7 @@ export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   const foreign = holders.find((item) => String(item.email || "").toLowerCase() !== address);
   if (foreign) return { ok: false, reason: "That license key has already been used." };
   const own = holders.find((item) => String(item.email || "").toLowerCase() === address);
-  const bound =
-    rows.find((item) => item.status === "active" && item.deviceId) || rows.find((item) => item.deviceId);
+  const bound = rows.find((item) => item.status === "active" && item.deviceId);
   if (bound?.deviceId && phone && bound.deviceId !== phone) {
     return { ok: false, reason: "This email is already on another device." };
   }

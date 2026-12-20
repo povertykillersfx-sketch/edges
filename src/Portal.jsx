@@ -967,7 +967,7 @@ function MentorPortal({ portal, mentorId = "", onChange, onLogout }) {
               keys: portal.keys.filter((item) => item.id !== key.id),
               subscriptions: portal.subscriptions.map((item) =>
                 item.keyId === key.id && item.status !== "declined"
-                  ? { ...item, keyId: "", status: "approved" }
+                  ? { ...item, keyId: "", deviceId: "", plan: "", status: "approved" }
                   : item
               ),
             });
