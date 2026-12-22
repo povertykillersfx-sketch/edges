@@ -1,6 +1,6 @@
 import { supabase } from "../src/supabase.js";
 import { analyzeChart, analyzeMarket, guardPlan, planEntry, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
-import { brokerBase, liveBars, liveQuote, sendMarketOrder } from "./mt5.js";
+import { brokerBase, liveBars, liveQuote, sendMarketOrder, tradeComment } from "./mt5.js";
 
 const SOURCES = new Set(["SCREENSHOT_UPLOAD", "PRE_SESSION_CRON"]);
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
@@ -69,6 +69,24 @@ async function defaultFindLicense(code) {
   const wanted = compactCode(code);
   const key = (data || []).find((item) => compactCode(item.code) === wanted);
   return key ? { ok: true, key } : { ok: false, reason: "That license is not active." };
+}
+
+async function defaultReadEaName(licenseKeyId) {
+  if (!supabase || !licenseKeyId) return "";
+  const { data } = await supabase
+    .from("license_keys")
+    .select("ea_name,profile_id,name")
+    .eq("id", licenseKeyId)
+    .maybeSingle();
+  const eaName = String(data?.ea_name || "").trim();
+  if (eaName) return eaName;
+  const profileId = String(data?.profile_id || "").trim();
+  if (profileId) {
+    const profile = await supabase.from("ea_profiles").select("name").eq("id", profileId).maybeSingle();
+    const profileName = String(profile.data?.name || "").trim();
+    if (profileName) return profileName;
+  }
+  return String(data?.name || "").trim();
 }
 
 async function defaultInsertPlan(plan) {
@@ -324,6 +342,7 @@ export async function openPlanTrades(body, deps = {}) {
   const updatePlan = deps.updatePlan || defaultUpdatePlan;
   const quote = deps.liveQuote || liveQuote;
   const send = deps.sendMarketOrder || sendMarketOrder;
+  const readEaName = deps.readEaName || defaultReadEaName;
   const now = deps.now || Date.now;
   const existing = await readPlan(String(body?.id || ""));
   if (!existing.ok) return { status: 422, body: existing };
@@ -386,6 +405,7 @@ export async function openPlanTrades(body, deps = {}) {
   const geometry = geometryOnly(rewarded);
   if (!geometry.ok) return { status: 422, body: geometry };
   ready = rewarded;
+  const comment = tradeComment(await readEaName(ready.licenseKeyId));
   const opened = [];
   for (let index = 0; index < count; index += 1) {
     const sent = await send({
@@ -396,6 +416,7 @@ export async function openPlanTrades(body, deps = {}) {
       stopLoss: ready.stopLoss,
       takeProfit: ready.takeProfit1,
       price: fill,
+      comment,
       base: brokerBase(),
       fetchImpl: deps.fetchImpl,
     });
