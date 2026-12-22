@@ -14,6 +14,9 @@
     "api/ai/analyze-chart.js": {
       "maxDuration": 60
     },
+    "api/ai/analyze-symbol.js": {
+      "maxDuration": 60
+    },
     "api/ai/arm-plan.js": {
       "maxDuration": 15
     },

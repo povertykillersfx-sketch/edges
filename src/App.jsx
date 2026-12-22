@@ -78,6 +78,8 @@ function useToast() {
 export default function App() {
   const [tab, setTab] = useState("home");
   const [picked, setPicked] = useState(saved?.picked ?? ["EURUSD", "XAUUSD"]);
+  const [tradeCount, setTradeCount] = useState(saved?.tradeCount ?? "1");
+  const [lotSize, setLotSize] = useState(saved?.lotSize ?? "0.10");
   const [theme, setTheme] = useState(
     saved?.theme ?? { font: "Outfit", word: "#f4f1ea", accent: "#c8f54a", ink: "#16180d" }
   );
@@ -91,7 +93,10 @@ export default function App() {
   const [mt5Phase, setMt5Phase] = useState("idle");
   const [mt5Error, setMt5Error] = useState("");
   const [running, setRunning] = useState(false);
+  const [analysing, setAnalysing] = useState(false);
+  const [sessionNote, setSessionNote] = useState("");
   const [elapsed, setElapsed] = useState(0);
+  const startRun = useRef(0);
   const [book, setBook] = useState(() => openSession(saved?.picked ?? ["EURUSD", "XAUUSD"]));
   const [sheetOpen, setSheetOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(
@@ -117,8 +122,21 @@ export default function App() {
     ((loginOpen || !signedIn) && account !== "mentor" && account !== "admin" && entry === "mentor");
 
   useEffect(() => {
-    saveDesk({ picked, confirmRemove: true, theme, mt5, trades, portal, signedIn, account, entry, mentorId });
-  }, [picked, theme, mt5, trades, portal, signedIn, account, entry, mentorId]);
+    saveDesk({
+      picked,
+      confirmRemove: true,
+      tradeCount,
+      lotSize,
+      theme,
+      mt5,
+      trades,
+      portal,
+      signedIn,
+      account,
+      entry,
+      mentorId,
+    });
+  }, [picked, tradeCount, lotSize, theme, mt5, trades, portal, signedIn, account, entry, mentorId]);
 
   useEffect(() => {
     const next = onMentorSide ? ADMIN_PATH : "/";
@@ -679,21 +697,112 @@ export default function App() {
     else settingsTaps.current = [];
   }
 
-  function toggleRun() {
+  async function toggleRun() {
+    if (analysing) {
+      startRun.current += 1;
+      setAnalysing(false);
+      setRunning(false);
+      setSessionNote("");
+      pushToast("Session stopped");
+      return;
+    }
     if (!running && picked.length === 0) {
       pushToast("Add a symbol before starting");
       setSheetOpen(true);
       return;
     }
     if (running) {
+      startRun.current += 1;
       setRunning(false);
+      setSessionNote("");
       pushToast("Session stopped");
       return;
     }
+    const license = portal.keys.find((key) => key.id === portal.identity.licenseId && key.status === "active")
+      || portal.keys.find((key) => key.status === "active");
+    if (!license) {
+      pushToast("This desk has no active license.");
+      return;
+    }
+    if (!mt5.connected || !mt5.accountId) {
+      pushToast("Connect MetaTrader before starting");
+      setTab("tape");
+      return;
+    }
+    const count = Math.round(Number(tradeCount));
+    const lot = Math.round(Number(lotSize) * 100) / 100;
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      pushToast("Enter how many trades.");
+      return;
+    }
+    if (!Number.isFinite(lot) || lot < 0.01 || lot > 100) {
+      pushToast("Enter the lot size.");
+      return;
+    }
+    const runId = startRun.current + 1;
+    startRun.current = runId;
     setBook(openSession(picked));
     setElapsed(0);
     setRunning(true);
-    pushToast("Session started");
+    setAnalysing(true);
+    setSessionNote("Analysing chosen symbols");
+    const opened = [];
+    const skipped = [];
+    for (const symbol of picked) {
+      if (startRun.current !== runId) return;
+      setSessionNote(`Analysing ${symbol}`);
+      try {
+        const analysis = await fetch("/api/ai/analyze-symbol", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            symbol,
+            sessionId: mt5.accountId,
+            licenseCode: license.code,
+            email: portal.identity.email,
+          }),
+        });
+        const planResult = await analysis.json().catch(() => null);
+        if (startRun.current !== runId) return;
+        if (!planResult?.ok || !planResult.plan) {
+          skipped.push(`${symbol}: ${planResult?.reason || "No trade"}`);
+          continue;
+        }
+        setSessionNote(`Opening ${symbol}`);
+        const trade = await fetch("/api/ai/open-trades", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            id: planResult.plan.id,
+            email: portal.identity.email,
+            sessionId: mt5.accountId,
+            stopLoss: planResult.plan.stopLoss,
+            takeProfit1: planResult.plan.takeProfit1,
+            riskPercent: planResult.plan.riskPercent ?? 1,
+            entryPrice: planResult.plan.entryPrice,
+            lotSize: lot,
+            tradeCount: count,
+          }),
+        });
+        const tradeResult = await trade.json().catch(() => null);
+        if (startRun.current !== runId) return;
+        if (!tradeResult?.ok) {
+          skipped.push(`${symbol}: ${tradeResult?.reason || "The broker did not open those trades."}`);
+          continue;
+        }
+        const sideName = tradeResult.plan.bias === "BUY" ? "Buy" : "Sell";
+        opened.push(`${sideName} ${tradeResult.plan.symbol}`);
+      } catch {
+        skipped.push(`${symbol}: The chart reader did not respond. Try again.`);
+      }
+    }
+    if (startRun.current !== runId) return;
+    setAnalysing(false);
+    const summary = opened.length
+      ? `${opened.join(", ")} opened.`
+      : skipped[0] || "No trade on the chosen symbols.";
+    setSessionNote(summary);
+    pushToast(summary);
   }
 
   const portalHost = isClientPortalHost();
@@ -763,11 +872,17 @@ export default function App() {
               quotes={book}
               elapsed={elapsed}
               running={running}
+              analysing={analysing}
+              sessionNote={sessionNote}
+              tradeCount={tradeCount}
+              lotSize={lotSize}
               branding={homeBranding(portal)}
               onRemove={requestRemove}
               onStart={toggleRun}
               onOpenSymbols={() => setSheetOpen(true)}
               onRemoveOne={removeOne}
+              onTradeCount={setTradeCount}
+              onLotSize={setLotSize}
             />
           )}
           {tab === "scan" && (
@@ -890,13 +1005,29 @@ function homeBranding(portal) {
   };
 }
 
-function Home({ selected, quotes, elapsed, running, branding, onRemove, onStart, onOpenSymbols, onRemoveOne }) {
+function Home({
+  selected,
+  quotes,
+  elapsed,
+  running,
+  analysing,
+  sessionNote,
+  tradeCount,
+  lotSize,
+  branding,
+  onRemove,
+  onStart,
+  onOpenSymbols,
+  onRemoveOne,
+  onTradeCount,
+  onLotSize,
+}) {
   return (
     <section className="home">
       <div className="stage-card">
         <div className="stage-top">
           <span className="kicker">Session</span>
-          <span className={`live-pill ${running ? "on" : ""}`}>{running ? "Live" : "Idle"}</span>
+          <span className={`live-pill ${running ? "on" : ""}`}>{analysing ? "Scan" : running ? "Live" : "Idle"}</span>
         </div>
         <Mascot live={running} src={branding.picture} alt={branding.name} />
         <h1 className={branding.name ? "wordmark ea-name" : "wordmark"}>
@@ -915,11 +1046,13 @@ function Home({ selected, quotes, elapsed, running, branding, onRemove, onStart,
       <div className="dock">
       <div className="strip">
         <p className="status-line">
-          {running
-            ? `Live · ${formatElapsed(elapsed)}`
-            : selected.length === 0
-              ? "Armed · nothing yet"
-              : `Armed · ${selected.length} symbol${selected.length === 1 ? "" : "s"}`}
+          {analysing
+            ? sessionNote || "Analysing chosen symbols"
+            : running
+              ? sessionNote || `Live · ${formatElapsed(elapsed)}`
+              : selected.length === 0
+                ? "Armed · nothing yet"
+                : `Armed · ${selected.length} symbol${selected.length === 1 ? "" : "s"}`}
         </p>
         {selected.length > 0 ? (
           <ul className="chips">
@@ -944,6 +1077,29 @@ function Home({ selected, quotes, elapsed, running, branding, onRemove, onStart,
         )}
       </div>
 
+      <div className="scan-fields home-size">
+        <label>
+          Trades
+          <input
+            inputMode="numeric"
+            value={tradeCount}
+            onChange={(event) => onTradeCount(event.target.value)}
+            readOnly={running || analysing}
+            placeholder="1"
+          />
+        </label>
+        <label>
+          Lot size
+          <input
+            inputMode="decimal"
+            value={lotSize}
+            onChange={(event) => onLotSize(event.target.value)}
+            readOnly={running || analysing}
+            placeholder="0.10"
+          />
+        </label>
+      </div>
+
       <div className="actions">
         <button type="button" className="action" onClick={onRemove}>
           <IconRemove />
@@ -957,8 +1113,8 @@ function Home({ selected, quotes, elapsed, running, branding, onRemove, onStart,
           aria-pressed={running}
           onClick={onStart}
         >
-          {running ? <IconStop /> : <IconStart />}
-          {running ? "Stop" : "Start"}
+          {running || analysing ? <IconStop /> : <IconStart />}
+          {analysing ? "Stop" : running ? "Stop" : "Start"}
         </button>
         <button type="button" className="action" onClick={onOpenSymbols}>
           {selected.length > 0 && <span className="badge">{selected.length}</span>}
@@ -1196,8 +1352,8 @@ function Settings({
         </div>
       </dl>
       <p className="about-copy">
-        EA Host Hub keeps the symbols you choose in one session. Start watches them. Remove opens
-        activation.
+        EA Host Hub keeps the symbols you choose in one session. Start analyses them and opens
+        trades. Remove opens activation.
       </p>
     </section>
   );

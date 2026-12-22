@@ -654,6 +654,15 @@ button {
   margin-top: 12px;
 }
 
+.home-size {
+  margin: 0 18px;
+}
+
+.home-size input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .upload:disabled {
   opacity: 1;
 }

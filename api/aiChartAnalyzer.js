@@ -154,6 +154,73 @@ function readModelPlan(text) {
   };
 }
 
+function barLine(bar) {
+  return `${bar.time || ""} ${bar.open} ${bar.high} ${bar.low} ${bar.close}`.trim();
+}
+
+export async function analyzeMarket({
+  symbol,
+  bars,
+  liveBid,
+  liveAsk,
+  apiKey = chartKey(),
+  fetchImpl = fetch,
+}) {
+  const hinted = String(symbol || "").toUpperCase();
+  const bid = Number(liveBid);
+  const ask = Number(liveAsk);
+  const history = Array.isArray(bars) ? bars.filter((bar) => bar && Number(bar.close) > 0) : [];
+  if (!hinted) return { ok: false, reason: "Choose a symbol before starting." };
+  if (history.length < 20) return { ok: false, reason: "The live chart did not come back." };
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) {
+    return { ok: false, reason: "The live price did not come back." };
+  }
+  if (!apiKey) return { ok: false, reason: "The chart reader is not connected yet." };
+  let response;
+  try {
+    response = await fetchImpl(OPENAI_URL, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4o",
+        temperature: 0.1,
+        response_format: { type: "json_schema", json_schema: PLAN_JSON_SCHEMA },
+        messages: [
+          {
+            role: "system",
+            content: "You read live MetaTrader candles and return only the JSON schema.",
+          },
+          {
+            role: "user",
+            content: `Analyse ${hinted} from these M15 candles, oldest first. Each line is time open high low close.\n${history.map(barLine).join("\n")}\nLive broker quote for ${hinted}: bid ${bid}, ask ${ask}. Set symbol to ${hinted}. Set is_valid_chart to true when the candles are usable. bias is BUY when the latest candles are rising, SELL when they are falling, or NO_TRADE when there is no setup. entry_zone_min and entry_zone_max must sit around the live price. stop_loss is beyond the latest swing against the trade. take_profit_1 is twice the stop distance from the entry, and take_profit_2 is the further target, or null. For BUY, stop_loss < entry_zone_min < entry_zone_max < take_profit_1. For SELL, stop_loss > entry_zone_max > entry_zone_min > take_profit_1. confidence_score is an integer from 0 to 100. setup_summary is two sentences about the setup. execution_trigger is M5_CONFIRMATION, M15_CONFIRMATION, or TOUCH_LIMIT.`,
+          },
+        ],
+      }),
+    });
+  } catch {
+    return { ok: false, reason: "The chart reader did not respond. Try again." };
+  }
+  if (!response.ok) {
+    if (response.status === 401) return { ok: false, reason: "The chart reader key was rejected." };
+    if (response.status === 429) return { ok: false, reason: "The chart reader is busy. Try again." };
+    return { ok: false, reason: "The chart reader did not respond. Try again." };
+  }
+  const payload = await response.json().catch(() => null);
+  const plan = readModelPlan(payload?.choices?.[0]?.message?.content || "");
+  if (!plan) return { ok: false, reason: "The chart reader could not read that market." };
+  const fill = plan.bias === "BUY" ? ask : bid;
+  const spaced = withMinimumStop({ ...plan, symbol: hinted, isValidChart: plan.isValidChart }, fill);
+  const guarded = guardPlan({ plan: spaced, liveBid: bid, symbol: hinted, requireLive: true });
+  if (!guarded.ok) return guarded;
+  const targeted = withRewardTarget(spaced, 2, fill);
+  const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol: hinted, requireLive: true });
+  if (!checked.ok) return checked;
+  return { ok: true, plan: { ...targeted, symbol: hinted } };
+}
+
 export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, liveAsk, apiKey = chartKey(), fetchImpl = fetch }) {
   const image = String(imageUrlOrBase64 || "");
   if (!IMAGE.test(image) || image.length > 2_000_000) return { ok: false, reason: "Upload a chart image." };

@@ -1,6 +1,6 @@
 import { supabase } from "../src/supabase.js";
-import { analyzeChart, guardPlan, planEntry, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
-import { brokerBase, liveQuote, sendMarketOrder } from "./mt5.js";
+import { analyzeChart, analyzeMarket, guardPlan, planEntry, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
+import { brokerBase, liveBars, liveQuote, sendMarketOrder } from "./mt5.js";
 
 const SOURCES = new Set(["SCREENSHOT_UPLOAD", "PRE_SESSION_CRON"]);
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
@@ -177,6 +177,77 @@ export async function createPendingPlan(body, deps = {}) {
     licenseKeyId: license.key.id,
     source,
     symbol: prices.symbol,
+    bias: analysis.plan.bias,
+    executionTrigger: analysis.plan.executionTrigger,
+    entryZoneMin: analysis.plan.entryZoneMin,
+    entryZoneMax: analysis.plan.entryZoneMax,
+    stopLoss: spaced.stopLoss,
+    takeProfit1: spaced.takeProfit1,
+    takeProfit2: spaced.takeProfit2,
+    riskPercent: 1,
+    confidenceScore: analysis.plan.confidenceScore,
+    setupSummary: analysis.plan.setupSummary,
+    status: "PENDING_CONFIRMATION",
+    expiresAt: new Date(now() + FOUR_HOURS).toISOString(),
+    createdAt,
+  };
+  const saved = await insertPlan(draft);
+  if (!saved.ok) return { status: 502, body: saved };
+  return { status: 200, body: { ok: true, plan: { ...saved.plan, entryPrice: fill } } };
+}
+
+export async function createSymbolPlan(body, deps = {}) {
+  const email = String(body?.email || "").trim().toLowerCase();
+  const findLicense = deps.findLicense || defaultFindLicense;
+  const insertPlan = deps.insertPlan || defaultInsertPlan;
+  const tableReady = deps.tableReady || defaultTableReady;
+  const bars = deps.liveBars || liveBars;
+  const read = deps.analyzeMarket || analyzeMarket;
+  const now = deps.now || Date.now;
+  const license = await findLicense(body?.licenseCode);
+  if (!license.ok) return { status: 422, body: { ok: false, reason: license.reason } };
+  if (!licenseMatches(license.key, email)) {
+    return { status: 422, body: { ok: false, reason: "That license is not active." } };
+  }
+  if (!(await tableReady())) {
+    return { status: 503, body: { ok: false, reason: "The plan table is not on the desk yet." } };
+  }
+  const requested = String(body?.symbol || "").trim().toUpperCase();
+  if (!requested) return { status: 422, body: { ok: false, reason: "Choose a symbol before starting." } };
+  const history = await bars({
+    sessionId: body?.sessionId,
+    symbol: requested,
+    base: brokerBase(),
+    fetchImpl: deps.fetchImpl,
+  });
+  if (!history.ok) return { status: 422, body: history };
+  const analysis = await read({
+    symbol: history.symbol,
+    bars: history.bars,
+    liveBid: history.bid,
+    liveAsk: history.ask,
+    fetchImpl: deps.fetchImpl,
+  });
+  if (!analysis.ok) return { status: 422, body: analysis };
+  const fill = analysis.plan.bias === "BUY" ? history.ask : history.bid;
+  const spaced = withRewardTarget(
+    withMinimumStop({ ...analysis.plan, isValidChart: true, symbol: history.symbol, entryPrice: fill }, fill),
+    2,
+    fill,
+  );
+  const checked = guardPlan({
+    plan: spaced,
+    liveBid: history.bid,
+    symbol: history.symbol,
+  });
+  if (!checked.ok) return { status: 422, body: checked };
+  const createdAt = new Date(now()).toISOString();
+  const draft = {
+    id: crypto.randomUUID(),
+    userId: email,
+    licenseKeyId: license.key.id,
+    source: "PRE_SESSION_CRON",
+    symbol: history.symbol,
     bias: analysis.plan.bias,
     executionTrigger: analysis.plan.executionTrigger,
     entryZoneMin: analysis.plan.entryZoneMin,

@@ -288,9 +288,13 @@ export function loadDesk() {
     const signedIn = mentor || admin || activated;
     const account = !signedIn ? "" : data.account === "mentor" || data.account === "admin" ? data.account : "app";
     if (!raw && !signedIn) return null;
+    const tradeCount = Math.round(Number(data.tradeCount));
+    const lotSize = Math.round(Number(data.lotSize) * 100) / 100;
     return {
       picked,
       confirmRemove: data.confirmRemove == null ? true : Boolean(data.confirmRemove),
+      tradeCount: Number.isInteger(tradeCount) && tradeCount >= 1 && tradeCount <= 20 ? String(tradeCount) : "1",
+      lotSize: Number.isFinite(lotSize) && lotSize >= 0.01 && lotSize <= 100 ? lotSize.toFixed(2) : "0.10",
       theme: readTheme(data),
       mt5: readMt5(data),
       trades: readTrades(data),
@@ -312,6 +316,8 @@ export function saveDesk(desk) {
       JSON.stringify({
         picked: desk.picked,
         confirmRemove: desk.confirmRemove,
+        tradeCount: desk.tradeCount,
+        lotSize: desk.lotSize,
         font: desk.theme?.font,
         word: desk.theme?.word,
         accent: desk.theme?.accent,
