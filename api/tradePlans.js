@@ -134,21 +134,26 @@ export async function createPendingPlan(body, deps = {}) {
   if (!(await tableReady())) {
     return { status: 503, body: { ok: false, reason: "The plan table is not on the desk yet." } };
   }
+  const analysis = await read({
+    imageUrlOrBase64: body?.image,
+    fetchImpl: deps.fetchImpl,
+  });
+  if (!analysis.ok) return { status: 422, body: analysis };
+  const detected = String(analysis.plan?.symbol || "").trim();
+  if (!detected) return { status: 422, body: { ok: false, reason: "The symbol was not visible on that chart." } };
   const prices = await quote({
     sessionId: body?.sessionId,
-    symbol: body?.symbol,
+    symbol: detected,
     base: brokerBase(),
     fetchImpl: deps.fetchImpl,
   });
   if (!prices.ok) return { status: 422, body: prices };
-  const analysis = await read({
-    imageUrlOrBase64: body?.image,
-    liveSymbol: prices.symbol,
+  const checked = guardPlan({
+    plan: { ...analysis.plan, isValidChart: true, symbol: prices.symbol },
     liveBid: prices.bid,
-    liveAsk: prices.ask,
-    fetchImpl: deps.fetchImpl,
+    symbol: prices.symbol,
   });
-  if (!analysis.ok) return { status: 422, body: analysis };
+  if (!checked.ok) return { status: 422, body: checked };
   const createdAt = new Date(now()).toISOString();
   const draft = {
     id: crypto.randomUUID(),

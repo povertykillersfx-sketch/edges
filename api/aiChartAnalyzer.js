@@ -74,7 +74,7 @@ export function withRewardTarget(plan, multiple = 2) {
   return { ...plan, takeProfit1, takeProfit2 };
 }
 
-export function guardPlan({ plan, liveBid, symbol }) {
+export function guardPlan({ plan, liveBid, symbol, requireLive = true }) {
   if (!plan?.isValidChart) return { ok: false, reason: "That image is not a readable price chart." };
   if (plan.bias === "NO_TRADE") return { ok: false, reason: "No trade on this chart." };
   if (plan.bias !== "BUY" && plan.bias !== "SELL") return { ok: false, reason: "No trade on this chart." };
@@ -98,6 +98,7 @@ export function guardPlan({ plan, liveBid, symbol }) {
   const distance = Math.abs(entry - stop);
   const minimum = minimumStopDistance(symbol || plan.symbol);
   if (minimum && distance < minimum) return { ok: false, reason: "The stop is too close to the entry." };
+  if (!requireLive) return { ok: true };
   const bid = Number(liveBid);
   if (!Number.isFinite(bid) || bid <= 0) return { ok: false, reason: "The live price did not come back." };
   const closest = bid < entryMin ? entryMin : bid > entryMax ? entryMax : bid;
@@ -134,12 +135,10 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
   const image = String(imageUrlOrBase64 || "");
   if (!IMAGE.test(image) || image.length > 2_000_000) return { ok: false, reason: "Upload a chart image." };
   if (!apiKey) return { ok: false, reason: "The chart reader is not connected yet." };
-  const symbol = String(liveSymbol || "").toUpperCase();
+  const hinted = String(liveSymbol || "").toUpperCase();
   const bid = Number(liveBid);
   const ask = Number(liveAsk);
-  if (!symbol || !Number.isFinite(bid) || !Number.isFinite(ask)) {
-    return { ok: false, reason: "The live price did not come back." };
-  }
+  const hasLive = Boolean(hinted) && Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0;
   let response;
   try {
     response = await fetchImpl(OPENAI_URL, {
@@ -162,7 +161,7 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
             content: [
               {
                 type: "text",
-                text: `Live broker quote for ${symbol}: bid ${bid}, ask ${ask}. Cross-check the chart Y-axis against that quote. If this is not a price chart, or the scale disagrees with the quote, set is_valid_chart to false and bias to NO_TRADE. Otherwise set symbol to ${symbol}. bias is BUY when the right side is rising, SELL when it is falling, or NO_TRADE when there is no setup. entry_zone_min and entry_zone_max are the prices where the order can be filled. stop_loss is beyond the latest swing against the trade. take_profit_1 is twice the stop distance from the entry, and take_profit_2 is the further target, or null. For BUY, stop_loss < entry_zone_min < entry_zone_max < take_profit_1. For SELL, stop_loss > entry_zone_max > entry_zone_min > take_profit_1. confidence_score is an integer from 0 to 100. setup_summary is two sentences about the setup. execution_trigger is M5_CONFIRMATION, M15_CONFIRMATION, or TOUCH_LIMIT.`,
+                text: `${hasLive ? `Live broker quote for ${hinted}: bid ${bid}, ask ${ask}. Cross-check the chart Y-axis against that quote. If the scale disagrees with the quote, set is_valid_chart to false and bias to NO_TRADE. ` : ""}Read the symbol printed on the chart, such as XAUUSD, GOLD, or EURUSD, and set symbol to that value. If the symbol is not visible, set is_valid_chart to false and bias to NO_TRADE. If this is not a price chart, set is_valid_chart to false and bias to NO_TRADE. bias is BUY when the right side is rising, SELL when it is falling, or NO_TRADE when there is no setup. entry_zone_min and entry_zone_max are the prices where the order can be filled. stop_loss is beyond the latest swing against the trade. take_profit_1 is twice the stop distance from the entry, and take_profit_2 is the further target, or null. For BUY, stop_loss < entry_zone_min < entry_zone_max < take_profit_1. For SELL, stop_loss > entry_zone_max > entry_zone_min > take_profit_1. confidence_score is an integer from 0 to 100. setup_summary is two sentences about the setup. execution_trigger is M5_CONFIRMATION, M15_CONFIRMATION, or TOUCH_LIMIT.`,
               },
               { type: "image_url", image_url: { url: image, detail: "high" } },
             ],
@@ -181,10 +180,12 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
   const payload = await response.json().catch(() => null);
   const plan = readModelPlan(payload?.choices?.[0]?.message?.content || "");
   if (!plan) return { ok: false, reason: "The chart reader could not read that image." };
-  const guarded = guardPlan({ plan, liveBid: bid, symbol });
+  const symbol = plan.symbol || hinted;
+  if (!symbol) return { ok: false, reason: "The symbol was not visible on that chart." };
+  const guarded = guardPlan({ plan: { ...plan, symbol }, liveBid: bid, symbol, requireLive: hasLive });
   if (!guarded.ok) return guarded;
   const targeted = withRewardTarget({ ...plan, symbol });
-  const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol });
+  const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol, requireLive: hasLive });
   if (!checked.ok) return checked;
   return { ok: true, plan: targeted };
 }
