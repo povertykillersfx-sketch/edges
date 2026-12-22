@@ -294,7 +294,10 @@ export function loadDesk() {
       picked,
       confirmRemove: data.confirmRemove == null ? true : Boolean(data.confirmRemove),
       tradeCount: Number.isInteger(tradeCount) && tradeCount >= 1 && tradeCount <= 20 ? String(tradeCount) : "1",
-      lotSize: Number.isFinite(lotSize) && lotSize >= 0.01 && lotSize <= 100 ? lotSize.toFixed(2) : "0.10",
+      lotSize:
+        data.autoTradeDefaults === 2 && Number.isFinite(lotSize) && lotSize >= 0.01 && lotSize <= 100
+          ? lotSize.toFixed(2)
+          : "0.01",
       theme: readTheme(data),
       mt5: readMt5(data),
       trades: readTrades(data),
@@ -318,6 +321,7 @@ export function saveDesk(desk) {
         confirmRemove: desk.confirmRemove,
         tradeCount: desk.tradeCount,
         lotSize: desk.lotSize,
+        autoTradeDefaults: 2,
         font: desk.theme?.font,
         word: desk.theme?.word,
         accent: desk.theme?.accent,
