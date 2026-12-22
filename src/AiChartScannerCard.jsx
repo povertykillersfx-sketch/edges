@@ -35,6 +35,9 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
   const [riskPercent, setRiskPercent] = useState("1.0");
+  const [tradeCount, setTradeCount] = useState("1");
+  const [lotSize, setLotSize] = useState("0.10");
+  const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -102,6 +105,8 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
       setStopLoss(String(result.plan.stopLoss));
       setTakeProfit(String(result.plan.takeProfit1));
       setRiskPercent(String(result.plan.riskPercent ?? 1));
+      setTradeCount("1");
+      setLotSize("0.10");
       setPhase("confirm");
     } catch {
       setPhase("upload");
@@ -136,6 +141,58 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
     }
   }
 
+  async function openTrades() {
+    if (!plan || opening) return;
+    const count = Math.round(Number(tradeCount));
+    const lot = Math.round(Number(lotSize) * 100) / 100;
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      setNotice("Enter how many trades.");
+      return;
+    }
+    if (!Number.isFinite(lot) || lot < 0.01 || lot > 100) {
+      setNotice("Enter the lot size.");
+      return;
+    }
+    if (!mt5.connected || !mt5.accountId) {
+      setNotice("Connect MetaTrader before sending a trade.");
+      return;
+    }
+    setOpening(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/ai/open-trades", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: plan.id,
+          email,
+          sessionId: mt5.accountId,
+          stopLoss,
+          takeProfit1: takeProfit,
+          riskPercent,
+          lotSize: lot,
+          tradeCount: count,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!result?.ok) {
+        if (result?.plan) setPlan(result.plan);
+        setNotice(result?.reason || "The broker did not open those trades.");
+        return;
+      }
+      setPlan(result.plan);
+      setPhase("opened");
+      const sideName = result.plan.bias === "BUY" ? "Buy" : "Sell";
+      setNotice(
+        `${sideName} ${result.plan.symbol} ${Number(result.lotSize).toFixed(2)} × ${result.tradeCount} opened.`,
+      );
+    } catch {
+      setNotice("The broker did not open those trades.");
+    } finally {
+      setOpening(false);
+    }
+  }
+
   function discard() {
     setPlan(null);
     setPhase("upload");
@@ -146,7 +203,7 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
 
   return (
     <section className="ai-plan" aria-labelledby="scanner-title">
-      {phase !== "confirm" && phase !== "armed" && (
+      {phase !== "confirm" && phase !== "armed" && phase !== "opened" && (
         <>
           <button
             type="button"
@@ -196,7 +253,7 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
         </button>
       )}
 
-      {plan && (phase === "confirm" || phase === "armed") && (
+      {plan && (phase === "confirm" || phase === "armed" || phase === "opened") && (
         <div className="ai-confirm">
           <p className={`ai-bias ${plan.bias === "BUY" ? "buy" : "sell"}`}>
             {plan.bias === "BUY" ? "Buy" : "Sell"} {plan.symbol}
@@ -207,17 +264,17 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
           <div className="scan-fields">
             <label>
               Stop loss
-              <input value={stopLoss} inputMode="decimal" onChange={(event) => setStopLoss(event.target.value)} readOnly={phase === "armed"} />
+              <input value={stopLoss} inputMode="decimal" onChange={(event) => setStopLoss(event.target.value)} readOnly={phase !== "confirm"} />
             </label>
             <label>
               Take profit
-              <input value={takeProfit} inputMode="decimal" onChange={(event) => setTakeProfit(event.target.value)} readOnly={phase === "armed"} />
+              <input value={takeProfit} inputMode="decimal" onChange={(event) => setTakeProfit(event.target.value)} readOnly={phase !== "confirm"} />
             </label>
           </div>
           <div className="scan-fields">
             <label>
               Risk %
-              <input value={riskPercent} inputMode="decimal" onChange={(event) => setRiskPercent(event.target.value)} readOnly={phase === "armed"} />
+              <input value={riskPercent} inputMode="decimal" onChange={(event) => setRiskPercent(event.target.value)} readOnly={phase !== "confirm"} />
             </label>
             <p className="ai-rr">{ratio ? `R:R ${ratio}` : "R:R"}</p>
           </div>
@@ -225,22 +282,55 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
             <p className="ai-second">Second target {formatPrice(plan.symbol, plan.takeProfit2)}</p>
           )}
           <p className="ai-summary">{plan.setupSummary}</p>
+          {phase !== "opened" && (
+            <div className="scan-fields">
+              <label>
+                Trades
+                <input
+                  inputMode="numeric"
+                  value={tradeCount}
+                  onChange={(event) => {
+                    setTradeCount(event.target.value);
+                    setNotice("");
+                  }}
+                  placeholder="1"
+                />
+              </label>
+              <label>
+                Lot size
+                <input
+                  inputMode="decimal"
+                  value={lotSize}
+                  onChange={(event) => {
+                    setLotSize(event.target.value);
+                    setNotice("");
+                  }}
+                  placeholder="0.10"
+                />
+              </label>
+            </div>
+          )}
           {phase === "confirm" ? (
             <div className="scanner-actions">
-              <button type="button" className="connect-btn" onClick={arm}>
+              <button type="button" className="connect-btn" onClick={arm} disabled={opening}>
                 Arm robot
               </button>
-              <button type="button" className="connect-btn ghost" onClick={discard}>
+              <button type="button" className="connect-btn ghost" onClick={discard} disabled={opening}>
                 Discard
               </button>
             </div>
-          ) : (
+          ) : phase === "armed" ? (
             <p className="scan-note">Plan armed for this license.</p>
+          ) : null}
+          {phase !== "opened" && (
+            <button type="button" className="connect-btn" onClick={openTrades} disabled={opening}>
+              {opening ? "Opening trades" : "Open trades"}
+            </button>
           )}
         </div>
       )}
 
-      {notice && <p className="form-error">{notice}</p>}
+      {notice && <p className={phase === "opened" ? "scan-note" : "form-error"}>{notice}</p>}
       {!mt5.connected && <p className="setting-copy">Connect MetaTrader before reading a chart.</p>}
     </section>
   );
