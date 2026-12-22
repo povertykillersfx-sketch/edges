@@ -281,28 +281,6 @@ button {
   line-height: 1;
 }
 
-.quote {
-  font-weight: 600;
-  letter-spacing: 0;
-  font-style: normal;
-}
-
-.quote.up {
-  color: #c8f54a;
-}
-
-.quote.down {
-  color: #ff8f86;
-}
-
-.quote.flat {
-  color: var(--cream);
-}
-
-.symbol-id .quote {
-  margin-left: 8px;
-}
-
 .empty-inline {
   margin-top: 8px;
 }
@@ -3293,8 +3271,7 @@ button {
   background: rgba(16, 185, 129, 0.12);
 }
 
-.app-desk .chip span,
-.app-desk .quote.up {
+.app-desk .chip span {
   color: #6ee7b7;
 }
 

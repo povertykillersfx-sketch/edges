@@ -18,14 +18,9 @@ import {
   clientSeat,
   clientSeatForDevice,
   deviceId,
-  direction,
   emailAlreadyUsed,
   writeClientSession,
   formatElapsed,
-  formatPrice,
-  openSession,
-  syncBook,
-  tickBook,
 } from "./session.js";
 import {
   IconHome,
@@ -97,7 +92,6 @@ export default function App() {
   const [sessionNote, setSessionNote] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const startRun = useRef(0);
-  const [book, setBook] = useState(() => openSession(saved?.picked ?? ["EURUSD", "XAUUSD"]));
   const [sheetOpen, setSheetOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(
     openedOnAdmin && saved?.account !== "mentor" && saved?.account !== "admin"
@@ -303,13 +297,8 @@ export default function App() {
   }, [picked, running]);
 
   useEffect(() => {
-    setBook((current) => syncBook(current, picked));
-  }, [picked]);
-
-  useEffect(() => {
     if (!running) return undefined;
     const id = setInterval(() => {
-      setBook((current) => tickBook(current));
       setElapsed((value) => value + 1);
     }, 1000);
     return () => clearInterval(id);
@@ -741,7 +730,6 @@ export default function App() {
     }
     const runId = startRun.current + 1;
     startRun.current = runId;
-    setBook(openSession(picked));
     setElapsed(0);
     setRunning(true);
     setAnalysing(true);
@@ -869,7 +857,6 @@ export default function App() {
           {tab === "home" && (
             <Home
               selected={selected}
-              quotes={book}
               elapsed={elapsed}
               running={running}
               analysing={analysing}
@@ -1007,7 +994,6 @@ function homeBranding(portal) {
 
 function Home({
   selected,
-  quotes,
   elapsed,
   running,
   analysing,
@@ -1056,21 +1042,15 @@ function Home({
         </p>
         {selected.length > 0 ? (
           <ul className="chips">
-            {selected.map((symbol) => {
-              const quote = quotes[symbol.id];
-              return (
-                <li key={symbol.id}>
-                  <button type="button" className="chip" onClick={() => onRemoveOne(symbol.id)}>
-                    {symbol.id}
-                    {quote && (
-                      <b className={`quote ${direction(quote)}`}>{formatPrice(symbol.id, quote.price)}</b>
-                    )}
-                    <span aria-hidden="true">×</span>
-                    <span className="sr-only">Remove {symbol.id}</span>
-                  </button>
-                </li>
-              );
-            })}
+            {selected.map((symbol) => (
+              <li key={symbol.id}>
+                <button type="button" className="chip" onClick={() => onRemoveOne(symbol.id)}>
+                  {symbol.id}
+                  <span aria-hidden="true">×</span>
+                  <span className="sr-only">Remove {symbol.id}</span>
+                </button>
+              </li>
+            ))}
           </ul>
         ) : (
           <p className="empty-inline">Open Symbols and pick a market to arm.</p>
