@@ -51,6 +51,29 @@ function level(value) {
   return Number.isFinite(number) && number > 0 && number < 1_000_000_000 ? number : 0;
 }
 
+function roundPrice(value) {
+  const size = Math.abs(value);
+  const digits = size >= 100 ? 2 : size >= 10 ? 3 : 5;
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+export function withRewardTarget(plan, multiple = 2) {
+  const buy = plan?.bias === "BUY";
+  const entryMin = level(plan?.entryZoneMin);
+  const entryMax = level(plan?.entryZoneMax);
+  const stop = level(plan?.stopLoss);
+  const risk = buy ? entryMin - stop : stop - entryMax;
+  if (!(risk > 0) || !(multiple > 0)) return plan;
+  const takeProfit1 = roundPrice(buy ? entryMax + risk * multiple : entryMin - risk * multiple);
+  const second = plan.takeProfit2 == null ? null : level(plan.takeProfit2);
+  const takeProfit2 =
+    second && (buy ? second > takeProfit1 : second < takeProfit1)
+      ? second
+      : roundPrice(buy ? entryMax + risk * (multiple + 1) : entryMin - risk * (multiple + 1));
+  return { ...plan, takeProfit1, takeProfit2 };
+}
+
 export function guardPlan({ plan, liveBid, symbol }) {
   if (!plan?.isValidChart) return { ok: false, reason: "That image is not a readable price chart." };
   if (plan.bias === "NO_TRADE") return { ok: false, reason: "No trade on this chart." };
@@ -139,7 +162,7 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
             content: [
               {
                 type: "text",
-                text: `Live broker quote for ${symbol}: bid ${bid}, ask ${ask}. Cross-check the chart Y-axis against that quote. If this is not a price chart, or the scale disagrees with the quote, set is_valid_chart to false and bias to NO_TRADE. Otherwise set symbol to ${symbol}. bias is BUY when the right side is rising, SELL when it is falling, or NO_TRADE when there is no setup. entry_zone_min and entry_zone_max are the prices where the order can be filled. stop_loss is beyond the latest swing against the trade. take_profit_1 is the nearer target and take_profit_2 is the further target, or null. For BUY, stop_loss < entry_zone_min < entry_zone_max < take_profit_1. For SELL, stop_loss > entry_zone_max > entry_zone_min > take_profit_1. confidence_score is an integer from 0 to 100. setup_summary is two sentences about the setup. execution_trigger is M5_CONFIRMATION, M15_CONFIRMATION, or TOUCH_LIMIT.`,
+                text: `Live broker quote for ${symbol}: bid ${bid}, ask ${ask}. Cross-check the chart Y-axis against that quote. If this is not a price chart, or the scale disagrees with the quote, set is_valid_chart to false and bias to NO_TRADE. Otherwise set symbol to ${symbol}. bias is BUY when the right side is rising, SELL when it is falling, or NO_TRADE when there is no setup. entry_zone_min and entry_zone_max are the prices where the order can be filled. stop_loss is beyond the latest swing against the trade. take_profit_1 is twice the stop distance from the entry, and take_profit_2 is the further target, or null. For BUY, stop_loss < entry_zone_min < entry_zone_max < take_profit_1. For SELL, stop_loss > entry_zone_max > entry_zone_min > take_profit_1. confidence_score is an integer from 0 to 100. setup_summary is two sentences about the setup. execution_trigger is M5_CONFIRMATION, M15_CONFIRMATION, or TOUCH_LIMIT.`,
               },
               { type: "image_url", image_url: { url: image, detail: "high" } },
             ],
@@ -160,5 +183,8 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
   if (!plan) return { ok: false, reason: "The chart reader could not read that image." };
   const guarded = guardPlan({ plan, liveBid: bid, symbol });
   if (!guarded.ok) return guarded;
-  return { ok: true, plan: { ...plan, symbol } };
+  const targeted = withRewardTarget({ ...plan, symbol });
+  const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol });
+  if (!checked.ok) return checked;
+  return { ok: true, plan: targeted };
 }

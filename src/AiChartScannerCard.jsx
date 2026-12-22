@@ -19,7 +19,9 @@ function rewardToRisk(plan, stopLoss, takeProfit1) {
   const risk = plan.bias === "BUY" ? plan.entryZoneMin - stop : stop - plan.entryZoneMax;
   const reward = plan.bias === "BUY" ? target - plan.entryZoneMax : plan.entryZoneMin - target;
   if (!(risk > 0) || !(reward > 0)) return "";
-  return `1:${(reward / risk).toFixed(1)}`;
+  const ratio = reward / risk;
+  const shown = Math.abs(ratio - Math.round(ratio)) < 0.05 ? String(Math.round(ratio)) : ratio.toFixed(1);
+  return `1:${shown}`;
 }
 
 export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5 }) {
