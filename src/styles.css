@@ -4,8 +4,12 @@
   --ink-2: #0c1424;
   --cream: #f8fafc;
   --muted: #94a3b8;
-  --lime: #34d399;
+  --lime: #10b981;
   --lime-ink: #042f2e;
+  --lime-soft: color-mix(in srgb, var(--lime) 16%, transparent);
+  --lime-mid: color-mix(in srgb, var(--lime) 40%, transparent);
+  --lime-glow: color-mix(in srgb, var(--lime) 28%, transparent);
+  --lime-bright: color-mix(in srgb, var(--lime) 65%, white);
   --amber: #e7a15a;
   --line: rgba(244, 241, 234, 0.12);
   --sans: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
@@ -127,19 +131,19 @@ button {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 50% 12%, rgba(16, 185, 129, 0.2), transparent 42%),
+    radial-gradient(ellipse at 50% 12%, var(--lime-glow), transparent 42%),
     linear-gradient(180deg, rgba(7, 11, 20, 0.08) 0%, rgba(7, 11, 20, 0.22) 28%, rgba(7, 11, 20, 0.72) 58%, rgba(7, 11, 20, 0.98) 100%);
 }
 
 .home.no-art .home-stage {
   background:
-    radial-gradient(ellipse at 50% 18%, rgba(16, 185, 129, 0.2), transparent 48%),
+    radial-gradient(ellipse at 50% 18%, var(--lime-glow), transparent 48%),
     linear-gradient(180deg, #122033 0%, #070b14 100%);
 }
 
 .home.is-live .home-veil {
   background:
-    radial-gradient(ellipse at 50% 18%, rgba(16, 185, 129, 0.34), transparent 48%),
+    radial-gradient(ellipse at 50% 18%, var(--lime-mid), transparent 48%),
     linear-gradient(180deg, rgba(7, 11, 20, 0.12) 0%, rgba(7, 11, 20, 0.28) 42%, rgba(7, 11, 20, 0.96) 100%);
 }
 
@@ -188,19 +192,19 @@ button {
   flex: none;
   border-radius: 50%;
   overflow: hidden;
-  border: 3px solid rgba(110, 231, 183, 0.7);
+  border: 3px solid var(--lime-bright);
   box-shadow:
     0 0 0 10px rgba(7, 11, 20, 0.5),
-    0 0 40px rgba(16, 185, 129, 0.22),
+    0 0 40px var(--lime-glow),
     0 18px 40px rgba(0, 0, 0, 0.5);
 }
 
 .figure.is-live {
-  border-color: #6ee7b7;
+  border-color: var(--lime-bright);
   box-shadow:
-    0 0 0 2px #10b981,
-    0 0 0 10px rgba(16, 185, 129, 0.2),
-    0 16px 40px rgba(16, 185, 129, 0.32);
+    0 0 0 2px var(--lime),
+    0 0 0 10px var(--lime-glow),
+    0 16px 40px var(--lime-mid);
 }
 
 .portrait {
@@ -321,8 +325,8 @@ button {
 }
 
 .chip {
-  border: 1px solid rgba(16, 185, 129, 0.38);
-  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid var(--lime-mid);
+  background: var(--lime-soft);
   color: var(--cream);
   border-radius: 999px;
   padding: 7px 11px;
@@ -383,14 +387,14 @@ button {
   color: var(--lime-ink);
   font-weight: 700;
   box-shadow:
-    0 0 0 8px rgba(16, 185, 129, 0.12),
-    0 16px 32px rgba(16, 185, 129, 0.28);
+    0 0 0 8px var(--lime-soft),
+    0 16px 32px var(--lime-glow);
 }
 
 .action.start.is-live {
   background: #07130f;
   color: var(--lime);
-  box-shadow: 0 0 0 1px var(--lime), 0 0 28px rgba(16, 185, 129, 0.32);
+  box-shadow: 0 0 0 1px var(--lime), 0 0 28px var(--lime-glow);
 }
 
 .action.start.is-blocked {
@@ -1326,11 +1330,43 @@ button {
 }
 
 .choice-row,
-.swatches {
+.swatches,
+.palette-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+
+.palette-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.palette {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 16px;
+  padding: 11px 12px;
+  color: var(--cream);
+  text-align: left;
+}
+
+.palette-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
+}
+
+.palette.on {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 1px var(--lime);
+  background: var(--lime-soft);
 }
 
 .choice {
@@ -1442,7 +1478,8 @@ button {
 .mt5-form input:focus-visible,
 .connect-btn:focus-visible,
 .choice:focus-visible,
-.swatch:focus-visible {
+.swatch:focus-visible,
+.palette:focus-visible {
   outline: 2px solid var(--lime);
   outline-offset: 3px;
 }
@@ -3306,7 +3343,11 @@ button {
   --ink-2: #121c2a;
   --line: rgba(148, 163, 184, 0.16);
   --muted: #8ea4b8;
-  --amber: #34d399;
+  --amber: var(--lime);
+  --lime-soft: color-mix(in srgb, var(--lime) 16%, transparent);
+  --lime-mid: color-mix(in srgb, var(--lime) 40%, transparent);
+  --lime-glow: color-mix(in srgb, var(--lime) 28%, transparent);
+  --lime-bright: color-mix(in srgb, var(--lime) 65%, white);
 }
 
 .app-desk .account-card,
@@ -3317,39 +3358,39 @@ button {
 }
 
 .app-desk .figure.is-live {
-  border-color: #6ee7b7;
+  border-color: var(--lime-bright);
   box-shadow:
-    0 0 0 2px #10b981,
-    0 0 0 10px rgba(16, 185, 129, 0.2),
-    0 16px 40px rgba(16, 185, 129, 0.32);
+    0 0 0 2px var(--lime),
+    0 0 0 10px var(--lime-glow),
+    0 16px 40px var(--lime-mid);
 }
 
 .app-desk .kicker,
 .app-desk .eyebrow {
-  color: #34d399;
+  color: var(--lime);
 }
 
 .app-desk .live-pill.on {
-  color: #042f2e;
-  background: #10b981;
+  color: var(--lime-ink);
+  background: var(--lime);
 }
 
 .app-desk .wordmark em,
 .app-desk .powered strong {
-  color: #d7ecff;
+  color: var(--cream);
 }
 
 .app-desk .powered i.pulse {
-  background: #10b981;
+  background: var(--lime);
 }
 
 .app-desk .chip {
-  border-color: rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.12);
+  border-color: var(--lime-mid);
+  background: var(--lime-soft);
 }
 
 .app-desk .chip span {
-  color: #6ee7b7;
+  color: var(--lime-bright);
 }
 
 .app-desk .action {
@@ -3358,22 +3399,22 @@ button {
 }
 
 .app-desk .action.start {
-  background: #10b981;
-  color: #042f2e;
+  background: var(--lime);
+  color: var(--lime-ink);
   box-shadow:
-    0 0 0 8px rgba(16, 185, 129, 0.12),
-    0 16px 32px rgba(16, 185, 129, 0.32);
+    0 0 0 8px var(--lime-soft),
+    0 16px 32px var(--lime-glow);
 }
 
 .app-desk .action.start.is-live {
   background: transparent;
-  color: #6ee7b7;
-  box-shadow: 0 0 0 1px #10b981, 0 0 28px rgba(16, 185, 129, 0.28);
+  color: var(--lime-bright);
+  box-shadow: 0 0 0 1px var(--lime), 0 0 28px var(--lime-glow);
 }
 
 .app-desk .badge {
-  background: #10b981;
-  color: #042f2e;
+  background: var(--lime);
+  color: var(--lime-ink);
 }
 
 .app-desk .tabbar {
@@ -3389,30 +3430,30 @@ button {
 }
 
 .app-desk .tab.on {
-  color: #6ee7b7;
+  color: var(--lime-bright);
 }
 
 .app-desk .tab.on svg {
-  color: #10b981;
+  color: var(--lime);
 }
 
 .app-desk .connect-btn,
 .app-desk .symbol-row.on .check,
 .app-desk .switch[aria-checked="true"] {
-  background: #10b981;
-  color: #042f2e;
-  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.28);
+  background: var(--lime);
+  color: var(--lime-ink);
+  box-shadow: 0 10px 24px var(--lime-glow);
 }
 
 .app-desk .connect-btn.ghost {
   background: transparent;
-  color: #6ee7b7;
-  border-color: #10b981;
+  color: var(--lime-bright);
+  border-color: var(--lime);
   box-shadow: none;
 }
 
 .app-desk .text-btn {
-  color: #6ee7b7;
+  color: var(--lime-bright);
 }
 
 .app-desk .setting-link {
@@ -3427,8 +3468,8 @@ button {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
+  background: var(--lime-soft);
+  color: var(--lime-bright);
   font-size: 20px;
 }
 
@@ -3442,10 +3483,11 @@ button {
 }
 
 .app-desk .choice.on,
-.app-desk .swatch.on {
-  border-color: #10b981;
-  box-shadow: 0 0 0 1px #10b981;
-  background: rgba(16, 185, 129, 0.16);
+.app-desk .swatch.on,
+.app-desk .palette.on {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 1px var(--lime);
+  background: var(--lime-soft);
   color: #fff;
 }
 
@@ -3457,7 +3499,7 @@ button {
 .app-desk .scan-result,
 .app-desk .scan-note,
 .app-desk .scan-levels dd {
-  color: #6ee7b7;
+  color: var(--lime-bright);
 }
 
 .app-desk .scan-levels dt,
@@ -3472,7 +3514,8 @@ button {
 .app-desk .text-btn:focus-visible,
 .app-desk .switch:focus-visible,
 .app-desk .connect-btn:focus-visible,
-.app-desk .choice:focus-visible {
-  outline: 2px solid #10b981;
+.app-desk .choice:focus-visible,
+.app-desk .palette:focus-visible {
+  outline: 2px solid var(--lime);
   outline-offset: 3px;
 }

@@ -76,7 +76,7 @@ export default function App() {
   const [tradeCount, setTradeCount] = useState(saved?.tradeCount ?? "1");
   const [lotSize, setLotSize] = useState(saved?.lotSize ?? "0.01");
   const [theme, setTheme] = useState(
-    saved?.theme ?? { font: "Outfit", word: "#f4f1ea", accent: "#c8f54a", ink: "#16180d" }
+    saved?.theme ?? { font: "Outfit", word: "#f4f1ea", accent: "#10b981", ink: "#042f2e", v: 2 }
   );
   const [mt5, setMt5] = useState(saved?.mt5 ?? { login: "", server: "", connected: false });
   const [trades, setTrades] = useState(saved?.trades ?? []);
@@ -1294,6 +1294,41 @@ function Settings({
         </div>
       </header>
       <section className="setting-block">
+        <p className="setting-title">Interface colour</p>
+        <p className="setting-copy">Changes Start, chips, tabs, and highlights across the app.</p>
+        <div className="palette-row">
+          {ACCENTS.map((color) => (
+            <button
+              key={color.id}
+              type="button"
+              className={theme.accent === color.value ? "palette on" : "palette"}
+              aria-pressed={theme.accent === color.value}
+              onClick={() => onTheme({ accent: color.value, ink: color.ink, v: 2 })}
+            >
+              <span className="palette-dot" style={{ background: color.value }} />
+              {color.name}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="setting-block">
+        <p className="setting-title">Text colour</p>
+        <p className="setting-copy">Changes the words on Home and in Settings.</p>
+        <div className="swatches" role="list">
+          {WORD_COLORS.map((color) => (
+            <button
+              key={color.id}
+              type="button"
+              className={theme.word === color.value ? "swatch on" : "swatch"}
+              style={{ background: color.value }}
+              aria-label={color.name}
+              aria-pressed={theme.word === color.value}
+              onClick={() => onTheme({ word: color.value })}
+            />
+          ))}
+        </div>
+      </section>
+      <section className="setting-block">
         <p className="setting-title">Font</p>
         <p className="setting-copy">Changes the words across EA Host Hub, including MetaTrader.</p>
         <div className="choice-row">
@@ -1308,38 +1343,6 @@ function Settings({
             >
               {font}
             </button>
-          ))}
-        </div>
-      </section>
-      <section className="setting-block">
-        <p className="setting-title">Word colour</p>
-        <div className="swatches" role="list">
-          {WORD_COLORS.map((color) => (
-            <button
-              key={color.id}
-              type="button"
-              className={theme.word === color.value ? "swatch on" : "swatch"}
-              style={{ background: color.value }}
-              aria-label={color.id}
-              aria-pressed={theme.word === color.value}
-              onClick={() => onTheme({ word: color.value })}
-            />
-          ))}
-        </div>
-      </section>
-      <section className="setting-block">
-        <p className="setting-title">Accent</p>
-        <div className="swatches" role="list">
-          {ACCENTS.map((color) => (
-            <button
-              key={color.id}
-              type="button"
-              className={theme.accent === color.value ? "swatch on" : "swatch"}
-              style={{ background: color.value }}
-              aria-label={color.id}
-              aria-pressed={theme.accent === color.value}
-              onClick={() => onTheme({ accent: color.value, ink: color.ink })}
-            />
           ))}
         </div>
       </section>
