@@ -1515,6 +1515,78 @@ button {
   padding-left: 0;
 }
 
+.open-pnl {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.open-pnl-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.open-pnl-head h3 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+
+.open-pnl-head strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.open-pnl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.open-pnl-list li {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.open-pnl-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.open-pnl-symbol {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.open-pnl-row .setting-copy {
+  margin: 4px 0 0;
+}
+
+.open-pnl-list .trade-levels {
+  margin: 10px 0 0;
+  display: block;
+}
+
+.pnl-up {
+  color: var(--lime);
+  font-variant-numeric: tabular-nums;
+}
+
+.pnl-down {
+  color: #ff8f86;
+  font-variant-numeric: tabular-nums;
+}
+
 .settings-list li {
   display: flex;
   align-items: center;
@@ -3351,6 +3423,7 @@ button {
 }
 
 .app-desk .account-card,
+.app-desk .open-pnl-list li,
 .app-desk .about div {
   border: 1px solid #1e293b;
   background: #0c1424;
