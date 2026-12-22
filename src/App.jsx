@@ -981,6 +981,19 @@ export default function App() {
   );
 }
 
+function artKind(url) {
+  if (!url) return "";
+  if (url.startsWith("data:video/") || /\.(mp4|webm)(\?|$)/i.test(url)) return "video";
+  if (
+    url.startsWith("data:image/") ||
+    /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url) ||
+    /^https?:\/\//.test(url)
+  ) {
+    return "image";
+  }
+  return "";
+}
+
 function homeBranding(portal) {
   const key = (portal.keys ?? []).find((item) => item.id === portal.identity?.licenseId) ?? null;
   const profile =
@@ -989,6 +1002,7 @@ function homeBranding(portal) {
   return {
     name: key?.eaName?.trim() || profile?.name?.trim() || "",
     picture: profile?.picture || key?.picture || "",
+    media: profile?.media || "",
   };
 }
 
@@ -1008,25 +1022,40 @@ function Home({
   onTradeCount,
   onLotSize,
 }) {
+  const picture = branding.picture || "";
+  const media = branding.media || "";
+  const mediaType = artKind(media);
+  const stageSrc = mediaType === "video" || mediaType === "image" ? media : picture;
+  const stageKind = artKind(stageSrc);
+  const avatar = picture || (mediaType === "image" ? media : "");
+  const hasArt = Boolean(stageSrc);
+
   return (
-    <section className="home">
-      <div className="stage-card">
-        <div className="stage-top">
-          <span className="kicker">Session</span>
-          <span className={`live-pill ${running ? "on" : ""}`}>{analysing ? "Scan" : running ? "Live" : "Idle"}</span>
+    <section className={`home ${hasArt ? "has-art" : "no-art"} ${running ? "is-live" : ""}`}>
+      <div className="home-stage">
+        {stageKind === "video" ? (
+          <video className="home-art" src={stageSrc} autoPlay muted loop playsInline />
+        ) : stageKind === "image" ? (
+          <img className="home-art" src={stageSrc} alt="" />
+        ) : null}
+        <div className="home-veil" aria-hidden="true" />
+        <span className={`live-pill ${running || analysing ? "on" : ""}`}>
+          {analysing ? "Scan" : running ? "Live" : "Idle"}
+        </span>
+        <div className="home-identity">
+          <Mascot live={running} src={avatar} alt={branding.name} />
+          <h1 className={branding.name ? "wordmark ea-name" : "wordmark"}>
+            {branding.name || (
+              <>
+                EA Host <em>Hub</em>
+              </>
+            )}
+          </h1>
+          <p className="powered">
+            <i className={running ? "pulse" : ""} />
+            Powered by <strong>EA Host Hub</strong>
+          </p>
         </div>
-        <Mascot live={running} src={branding.picture} alt={branding.name} />
-        <h1 className={branding.name ? "wordmark ea-name" : "wordmark"}>
-          {branding.name || (
-            <>
-              EA Host <em>Hub</em>
-            </>
-          )}
-        </h1>
-        <p className="powered">
-          <i className={running ? "pulse" : ""} />
-          Powered by <strong>EA Host Hub</strong>
-        </p>
       </div>
 
       <div className="dock">
