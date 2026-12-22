@@ -17,26 +17,30 @@ const STORE_KEY = "edgex.desk.v1";
 export const FONTS = ["Outfit", "Manrope", "Space Grotesk", "Sora", "Syne"];
 
 export const WORD_COLORS = [
-  { id: "cream", value: "#f4f1ea" },
-  { id: "white", value: "#ffffff" },
-  { id: "mint", value: "#d6ffe8" },
-  { id: "sand", value: "#ffe7c2" },
-  { id: "ice", value: "#d7ecff" },
+  { id: "cream", name: "Cream", value: "#f4f1ea" },
+  { id: "white", name: "White", value: "#ffffff" },
+  { id: "mint", name: "Mint", value: "#d6ffe8" },
+  { id: "sand", name: "Sand", value: "#ffe7c2" },
+  { id: "ice", name: "Ice", value: "#d7ecff" },
 ];
 
 export const ACCENTS = [
-  { id: "lime", value: "#c8f54a", ink: "#16180d" },
-  { id: "cyan", value: "#3ee0ff", ink: "#041316" },
-  { id: "amber", value: "#ffb020", ink: "#1a1204" },
-  { id: "violet", value: "#c084fc", ink: "#140818" },
-  { id: "rose", value: "#ff7a90", ink: "#1a0a0e" },
+  { id: "mint", name: "Mint", value: "#10b981", ink: "#042f2e" },
+  { id: "lime", name: "Lime", value: "#c8f54a", ink: "#16180d" },
+  { id: "cyan", name: "Cyan", value: "#3ee0ff", ink: "#041316" },
+  { id: "blue", name: "Blue", value: "#60a5fa", ink: "#071525" },
+  { id: "amber", name: "Amber", value: "#ffb020", ink: "#1a1204" },
+  { id: "violet", name: "Violet", value: "#c084fc", ink: "#140818" },
+  { id: "rose", name: "Rose", value: "#ff7a90", ink: "#1a0a0e" },
+  { id: "orange", name: "Orange", value: "#fb923c", ink: "#1a0e04" },
 ];
 
 export const DEFAULT_THEME = {
   font: "Outfit",
   word: "#f4f1ea",
-  accent: "#c8f54a",
-  ink: "#16180d",
+  accent: "#10b981",
+  ink: "#042f2e",
+  v: 2,
 };
 
 function readTheme(data) {
@@ -44,8 +48,12 @@ function readTheme(data) {
   const word = WORD_COLORS.some((color) => color.value === data?.word)
     ? data.word
     : DEFAULT_THEME.word;
-  const accent = ACCENTS.find((color) => color.value === data?.accent) ?? ACCENTS[0];
-  return { font, word, accent: accent.value, ink: accent.ink };
+  const savedAccent =
+    data?.themeV !== 2 && (!data?.accent || data.accent === "#c8f54a")
+      ? DEFAULT_THEME.accent
+      : data?.accent;
+  const accent = ACCENTS.find((color) => color.value === savedAccent) ?? ACCENTS[0];
+  return { font, word, accent: accent.value, ink: accent.ink, v: 2 };
 }
 
 function readTrades(data) {
@@ -325,6 +333,7 @@ export function saveDesk(desk) {
         font: desk.theme?.font,
         word: desk.theme?.word,
         accent: desk.theme?.accent,
+        themeV: 2,
         mt5: {
           login: desk.mt5?.login ?? "",
           server: desk.mt5?.server ?? "",
