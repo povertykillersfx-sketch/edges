@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { chartKey, readChart } from "./api/readChart.js";
 import { searchBrokers } from "./api/brokers.js";
 import { brokerBase, connectBroker, stopBroker } from "./api/mt5.js";
-import { armPendingPlan, createPendingPlan, openPlanTrades } from "./api/tradePlans.js";
+import { armPendingPlan, createPendingPlan, createSymbolPlan, openPlanTrades } from "./api/tradePlans.js";
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -61,6 +61,18 @@ function aiPlanApi() {
   return {
     name: "ai-plan-api",
     configureServer(server) {
+      server.middlewares.use("/api/ai/analyze-symbol", async (req, res) => {
+        if (req.method !== "POST") {
+          sendJson(res, 405, { ok: false, reason: "Choose a symbol before starting." });
+          return;
+        }
+        try {
+          const result = await createSymbolPlan(await readJsonBody(req));
+          sendJson(res, result.status, result.body);
+        } catch {
+          sendJson(res, 502, { ok: false, reason: "The chart reader did not respond. Try again." });
+        }
+      });
       server.middlewares.use("/api/ai/analyze-chart", async (req, res) => {
         if (req.method !== "POST") {
           sendJson(res, 405, { ok: false, reason: "Upload a chart image." });

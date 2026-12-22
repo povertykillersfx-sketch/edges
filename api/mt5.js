@@ -105,6 +105,60 @@ async function brokerSymbols(root, id, fetchImpl) {
   return { symbols: [] };
 }
 
+function readBar(row) {
+  const open = Number(row?.openPrice ?? row?.OpenPrice ?? row?.open);
+  const high = Number(row?.highPrice ?? row?.HighPrice ?? row?.high);
+  const low = Number(row?.lowPrice ?? row?.LowPrice ?? row?.low);
+  const close = Number(row?.closePrice ?? row?.ClosePrice ?? row?.close);
+  if (![open, high, low, close].every((value) => Number.isFinite(value) && value > 0)) return null;
+  return {
+    time: String(row?.time ?? row?.Time ?? ""),
+    open,
+    high,
+    low,
+    close,
+  };
+}
+
+function readBars(data) {
+  const rows = Array.isArray(data) ? data : Array.isArray(data?.bars) ? data.bars : [];
+  return rows.map(readBar).filter(Boolean);
+}
+
+export async function liveBars({
+  sessionId,
+  symbol,
+  bars = 80,
+  timeFrame = 15,
+  base,
+  fetchImpl = fetch,
+}) {
+  const quote = await liveQuote({ sessionId, symbol, base, fetchImpl });
+  if (!quote.ok) return quote;
+  const id = cleanSession(sessionId);
+  const count = Math.round(Number(bars));
+  const frame = Math.round(Number(timeFrame));
+  if (!id || !(count >= 20) || !(frame > 0)) {
+    return { ok: false, reason: "The live chart did not come back." };
+  }
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  const from = new Date().toISOString().slice(0, 19);
+  try {
+    const { response, data } = await brokerGet(
+      root,
+      "/PriceHistoryEx",
+      { id, symbol: quote.symbol, from, numBars: count, timeFrame: frame, timeoutSeconds: 20 },
+      fetchImpl,
+    );
+    if (lostSession(data)) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+    const history = !response.ok || data?.code ? [] : readBars(data);
+    if (history.length < 20) return { ok: false, reason: "The live chart did not come back." };
+    return { ok: true, symbol: quote.symbol, bid: quote.bid, ask: quote.ask, bars: history };
+  } catch {
+    return { ok: false, reason: "The live chart did not come back." };
+  }
+}
+
 export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) {
   const id = cleanSession(sessionId);
   const name = cleanSymbol(symbol);
