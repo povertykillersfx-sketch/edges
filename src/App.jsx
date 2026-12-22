@@ -21,6 +21,7 @@ import {
   emailAlreadyUsed,
   writeClientSession,
   formatElapsed,
+  formatPrice,
 } from "./session.js";
 import {
   IconHome,
@@ -1136,12 +1137,40 @@ function Home({
   );
 }
 
+function formatPnl(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "0.00";
+  const text = Math.abs(amount).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (amount > 0) return `+${text}`;
+  if (amount < 0) return `-${text}`;
+  return text;
+}
+
+function formatLevel(symbol, value, digits) {
+  if (value == null || !Number.isFinite(Number(value))) return "";
+  if (digits != null) {
+    return Number(value).toLocaleString("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  }
+  return formatPrice(symbol, Number(value));
+}
+
 function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, onDisconnect }) {
   const [query, setQuery] = useState(mt5.server || "");
   const [brokers, setBrokers] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchNote, setSearchNote] = useState("");
+  const [openTrades, setOpenTrades] = useState([]);
+  const [openState, setOpenState] = useState("idle");
+  const [openError, setOpenError] = useState("");
   const searchId = useRef(0);
+  const disconnectRef = useRef(onDisconnect);
+  disconnectRef.current = onDisconnect;
 
   useEffect(() => {
     const text = query.trim();
@@ -1182,12 +1211,57 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
     };
   }, [query, mt5.server]);
 
+  useEffect(() => {
+    if (!mt5.connected || !mt5.accountId) {
+      setOpenTrades([]);
+      setOpenState("idle");
+      setOpenError("");
+      return undefined;
+    }
+    let cancelled = false;
+    let first = true;
+    async function load() {
+      if (first) setOpenState("loading");
+      try {
+        const response = await fetch(`/api/mt5?id=${encodeURIComponent(mt5.accountId)}`);
+        const result = await response.json().catch(() => null);
+        if (cancelled) return;
+        if (result?.lost) {
+          disconnectRef.current();
+          return;
+        }
+        if (!result?.ok) {
+          setOpenError(result?.reason || "Could not read open trades.");
+          setOpenState("error");
+          return;
+        }
+        setOpenTrades(Array.isArray(result.trades) ? result.trades : []);
+        setOpenError("");
+        setOpenState("ready");
+      } catch {
+        if (cancelled) return;
+        setOpenError("The broker server did not respond. Try again.");
+        setOpenState("error");
+      } finally {
+        first = false;
+      }
+    }
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [mt5.connected, mt5.accountId]);
+
   function chooseServer(server) {
     setQuery(server);
     setBrokers([]);
     setSearchNote("");
     onChange({ server });
   }
+
+  const floating = openTrades.reduce((sum, trade) => sum + Number(trade.pnl || 0), 0);
 
   return (
     <section className="page">
@@ -1202,13 +1276,56 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
       </header>
 
       {mt5.connected ? (
-        <div className="account-card">
-          <p className="setting-title">Account {mt5.login}</p>
-          <p className="setting-copy">{mt5.server}</p>
-          <button type="button" className="text-btn" onClick={onDisconnect}>
-            Disconnect
-          </button>
-        </div>
+        <>
+          <div className="account-card">
+            <p className="setting-title">Account {mt5.login}</p>
+            <p className="setting-copy">{mt5.server}</p>
+            <button type="button" className="text-btn" onClick={onDisconnect}>
+              Disconnect
+            </button>
+          </div>
+          <section className="open-pnl" aria-labelledby="open-pnl-title">
+            <header className="open-pnl-head">
+              <div>
+                <p className="eyebrow">Floating P&L</p>
+                <h3 id="open-pnl-title">Open EA trades</h3>
+              </div>
+              {openState === "ready" && openTrades.length > 0 && (
+                <strong className={floating >= 0 ? "pnl-up" : "pnl-down"}>{formatPnl(floating)}</strong>
+              )}
+            </header>
+            {openState === "loading" && <p className="setting-copy">Reading open trades…</p>}
+            {openState === "error" && <p className="form-error">{openError}</p>}
+            {openState === "ready" && openTrades.length === 0 && (
+              <p className="setting-copy">No open EA trades on this account.</p>
+            )}
+            {openTrades.length > 0 && (
+              <ul className="open-pnl-list">
+                {openTrades.map((trade) => {
+                  const levels = [
+                    trade.openPrice != null ? `Open ${formatLevel(trade.symbol, trade.openPrice, trade.digits)}` : "",
+                    trade.stopLoss != null ? `SL ${formatLevel(trade.symbol, trade.stopLoss, trade.digits)}` : "",
+                    trade.takeProfit != null ? `TP ${formatLevel(trade.symbol, trade.takeProfit, trade.digits)}` : "",
+                  ].filter(Boolean);
+                  return (
+                    <li key={trade.ticket}>
+                      <div className="open-pnl-row">
+                        <div>
+                          <p className="open-pnl-symbol">{trade.symbol}</p>
+                          <p className="setting-copy">
+                            {trade.side === "buy" ? "Buy" : "Sell"} {Number(trade.lots || 0).toFixed(2)} · #{trade.ticket}
+                          </p>
+                        </div>
+                        <strong className={Number(trade.pnl) >= 0 ? "pnl-up" : "pnl-down"}>{formatPnl(trade.pnl)}</strong>
+                      </div>
+                      {levels.length > 0 && <p className="trade-levels">{levels.join(" · ")}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </>
       ) : (
         <form
           className="mt5-form"

@@ -229,6 +229,97 @@ export function tradeComment(eaName) {
   return clipped ? `${clipped}${suffix}` : HOST_COMMENT;
 }
 
+export function isHostComment(comment) {
+  return String(comment || "").toUpperCase().includes(HOST_COMMENT.toUpperCase());
+}
+
+function marketSide(value) {
+  if (value === 0) return "buy";
+  if (value === 1) return "sell";
+  const type = String(value ?? "").trim().toLowerCase();
+  if (type === "buy" || type === "ordertype_buy" || type === "0") return "buy";
+  if (type === "sell" || type === "ordertype_sell" || type === "1") return "sell";
+  return "";
+}
+
+function money(row, ...keys) {
+  for (const key of keys) {
+    const value = Number(row?.[key]);
+    if (Number.isFinite(value)) return value;
+  }
+  return 0;
+}
+
+export function readOpenTrades(payload) {
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.orders)
+      ? payload.orders
+      : Array.isArray(payload?.result)
+        ? payload.result
+        : [];
+  const trades = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const side = marketSide(row.orderType ?? row.OrderType ?? row.type ?? row.Type);
+    if (!side) continue;
+    const comment = String(row.comment ?? row.Comment ?? "");
+    if (!isHostComment(comment)) continue;
+    const ticket = Number(row.ticket ?? row.Ticket);
+    const rawSymbol = row.symbol ?? row.Symbol;
+    const symbol = brokerSymbol(rawSymbol) || cleanSymbol(rawSymbol);
+    if (!Number.isFinite(ticket) || ticket <= 0 || !symbol) continue;
+    const lotsRaw = Number(row.lots ?? row.Lots);
+    const volume = Number(row.volume ?? row.Volume);
+    const lots =
+      Number.isFinite(lotsRaw) && lotsRaw > 0
+        ? lotsRaw
+        : Number.isFinite(volume) && volume > 0 && volume < 100
+          ? volume
+          : 0;
+    const profit = money(row, "profit", "Profit");
+    const swap = money(row, "swap", "Swap");
+    const commission = money(row, "commission", "Commission");
+    const fee = money(row, "fee", "Fee");
+    const openPrice = money(row, "openPrice", "OpenPrice");
+    const stopLoss = money(row, "stopLoss", "StopLoss");
+    const takeProfit = money(row, "takeProfit", "TakeProfit");
+    const digits = Number(row.digits ?? row.Digits);
+    trades.push({
+      ticket,
+      symbol,
+      side,
+      lots,
+      openPrice: openPrice > 0 ? openPrice : null,
+      stopLoss: stopLoss > 0 ? stopLoss : null,
+      takeProfit: takeProfit > 0 ? takeProfit : null,
+      profit,
+      swap,
+      pnl: Math.round((profit + swap + commission + fee) * 100) / 100,
+      comment,
+      digits: Number.isFinite(digits) && digits >= 0 && digits <= 8 ? Math.round(digits) : null,
+    });
+  }
+  trades.sort((left, right) => left.ticket - right.ticket);
+  return trades;
+}
+
+export async function listOpenedOrders({ sessionId, base, fetchImpl = fetch }) {
+  const id = cleanSession(sessionId);
+  if (!id) return { ok: false, reason: "Connect MetaTrader before reading trades." };
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  try {
+    const { response, data } = await brokerGet(root, "/OpenedOrders", { id }, fetchImpl);
+    if (lostSession(data)) return { ok: false, lost: true, reason: "Connect MetaTrader before reading trades." };
+    if (!response.ok || (data && !Array.isArray(data) && data.code && !Array.isArray(data.orders) && !Array.isArray(data.result))) {
+      return { ok: false, reason: "Could not read open trades." };
+    }
+    return { ok: true, trades: readOpenTrades(data) };
+  } catch {
+    return { ok: false, reason: "The broker server did not respond. Try again." };
+  }
+}
+
 export async function sendMarketOrder({
   sessionId,
   symbol,
@@ -369,9 +460,24 @@ function readJson(req) {
   return {};
 }
 
+function requestSessionId(req, body) {
+  const queryId = req.query?.id;
+  if (queryId) return queryId;
+  try {
+    return new URL(req.url || "/", "http://desk.local").searchParams.get("id") || body.id;
+  } catch {
+    return body.id;
+  }
+}
+
 export default async function handler(req, res) {
   const body = readJson(req);
   try {
+    if (req.method === "GET") {
+      const result = await listOpenedOrders({ sessionId: requestSessionId(req, body), base: brokerBase() });
+      res.status(result.ok ? 200 : result.lost ? 401 : 422).json(result);
+      return;
+    }
     if (req.method === "POST") {
       const result = await connectBroker({
         login: body.login,
