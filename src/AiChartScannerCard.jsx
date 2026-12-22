@@ -114,33 +114,6 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
     }
   }
 
-  async function arm() {
-    if (!plan) return;
-    setNotice("");
-    try {
-      const response = await fetch("/api/ai/arm-plan", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          id: plan.id,
-          email,
-          stopLoss,
-          takeProfit1: takeProfit,
-          riskPercent,
-        }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!result?.ok) {
-        setNotice(result?.reason || "The plan did not reach the desk.");
-        return;
-      }
-      setPlan(result.plan);
-      setPhase("armed");
-    } catch {
-      setNotice("The plan did not reach the desk.");
-    }
-  }
-
   async function openTrades() {
     if (!plan || opening) return;
     const count = Math.round(Number(tradeCount));
@@ -310,21 +283,15 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
               </label>
             </div>
           )}
-          {phase === "confirm" ? (
-            <div className="scanner-actions">
-              <button type="button" className="connect-btn" onClick={arm} disabled={opening}>
-                Arm robot
-              </button>
-              <button type="button" className="connect-btn ghost" onClick={discard} disabled={opening}>
-                Discard
-              </button>
-            </div>
-          ) : phase === "armed" ? (
-            <p className="scan-note">Plan armed for this license.</p>
-          ) : null}
+          {phase === "armed" ? <p className="scan-note">Plan armed for this license.</p> : null}
           {phase !== "opened" && (
             <button type="button" className="connect-btn" onClick={openTrades} disabled={opening}>
               {opening ? "Opening trades" : "Open trades"}
+            </button>
+          )}
+          {phase === "confirm" && (
+            <button type="button" className="connect-btn ghost" onClick={discard} disabled={opening}>
+              Discard
             </button>
           )}
         </div>
