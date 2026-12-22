@@ -79,7 +79,7 @@ export default function App() {
   const [tab, setTab] = useState("home");
   const [picked, setPicked] = useState(saved?.picked ?? ["EURUSD", "XAUUSD"]);
   const [tradeCount, setTradeCount] = useState(saved?.tradeCount ?? "1");
-  const [lotSize, setLotSize] = useState(saved?.lotSize ?? "0.10");
+  const [lotSize, setLotSize] = useState(saved?.lotSize ?? "0.01");
   const [theme, setTheme] = useState(
     saved?.theme ?? { font: "Outfit", word: "#f4f1ea", accent: "#c8f54a", ink: "#16180d" }
   );
@@ -1095,7 +1095,7 @@ function Home({
             value={lotSize}
             onChange={(event) => onLotSize(event.target.value)}
             readOnly={running || analysing}
-            placeholder="0.10"
+            placeholder="0.01"
           />
         </label>
       </div>
