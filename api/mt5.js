@@ -217,6 +217,18 @@ function readOpenedOrder(data) {
   };
 }
 
+const HOST_COMMENT = "EA Host Hub";
+const COMMENT_MAX = 31;
+
+export function tradeComment(eaName) {
+  const name = String(eaName || "").replace(/\s+/g, " ").trim();
+  if (!name) return HOST_COMMENT;
+  const suffix = ` - ${HOST_COMMENT}`;
+  const room = Math.max(0, COMMENT_MAX - suffix.length);
+  const clipped = name.length > room ? name.slice(0, room).trim() : name;
+  return clipped ? `${clipped}${suffix}` : HOST_COMMENT;
+}
+
 export async function sendMarketOrder({
   sessionId,
   symbol,
@@ -225,6 +237,8 @@ export async function sendMarketOrder({
   stopLoss,
   takeProfit,
   price,
+  comment,
+  eaName,
   base,
   fetchImpl = fetch,
 }) {
@@ -251,7 +265,7 @@ export async function sendMarketOrder({
         slippage: 30,
         ...(Number.isFinite(stop) && stop > 0 ? { stoploss: stop } : {}),
         ...(Number.isFinite(target) && target > 0 ? { takeprofit: target } : {}),
-        comment: "EA Host Hub",
+        comment: comment ? String(comment).replace(/\s+/g, " ").trim().slice(0, COMMENT_MAX) : tradeComment(eaName),
       },
       fetchImpl,
     );
