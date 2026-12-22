@@ -1,5 +1,5 @@
 import { supabase } from "../src/supabase.js";
-import { analyzeChart, guardPlan, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
+import { analyzeChart, guardPlan, planEntry, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
 import { brokerBase, liveQuote, sendMarketOrder } from "./mt5.js";
 
 const SOURCES = new Set(["SCREENSHOT_UPLOAD", "PRE_SESSION_CRON"]);
@@ -158,8 +158,11 @@ export async function createPendingPlan(body, deps = {}) {
     fetchImpl: deps.fetchImpl,
   });
   if (!prices.ok) return { status: 422, body: prices };
+  const fill = analysis.plan.bias === "BUY" ? prices.ask : prices.bid;
   const spaced = withRewardTarget(
-    withMinimumStop({ ...analysis.plan, isValidChart: true, symbol: prices.symbol }),
+    withMinimumStop({ ...analysis.plan, isValidChart: true, symbol: prices.symbol, entryPrice: fill }, fill),
+    2,
+    fill,
   );
   const checked = guardPlan({
     plan: spaced,
@@ -190,19 +193,26 @@ export async function createPendingPlan(body, deps = {}) {
   };
   const saved = await insertPlan(draft);
   if (!saved.ok) return { status: 502, body: saved };
-  return { status: 200, body: { ok: true, plan: saved.plan } };
+  return { status: 200, body: { ok: true, plan: { ...saved.plan, entryPrice: fill } } };
 }
 
 export function geometryOnly(plan) {
+  const entry = planEntry(plan);
   return guardPlan({
     plan: {
       ...plan,
+      entryPrice: entry,
       isValidChart: true,
       confidenceScore: Math.max(70, Number(plan.confidenceScore) || 70),
     },
-    liveBid: (Number(plan.entryZoneMin) + Number(plan.entryZoneMax)) / 2,
+    liveBid: entry,
     symbol: plan.symbol,
   });
+}
+
+function withFillReward(plan, fill) {
+  const priced = { ...plan, entryPrice: fill };
+  return withRewardTarget(withMinimumStop(priced, fill), 2, fill);
 }
 
 export async function armPendingPlan(body, deps = {}) {
@@ -229,12 +239,13 @@ export async function armPendingPlan(body, deps = {}) {
     stopLoss: Number(body?.stopLoss),
     takeProfit1: Number(body?.takeProfit1),
     riskPercent: risk,
+    entryPrice: Number(body?.entryPrice) || plan.entryPrice,
   };
   const geometry = geometryOnly(next);
   if (!geometry.ok) return { status: 422, body: geometry };
   const armed = await updatePlan({ ...next, status: "ARMED" });
   if (!armed.ok) return { status: 502, body: armed };
-  return { status: 200, body: { ok: true, plan: armed.plan } };
+  return { status: 200, body: { ok: true, plan: { ...armed.plan, entryPrice: next.entryPrice } } };
 }
 
 export async function openPlanTrades(body, deps = {}) {
@@ -275,6 +286,7 @@ export async function openPlanTrades(body, deps = {}) {
         stopLoss: body?.stopLoss ?? plan.stopLoss,
         takeProfit1: body?.takeProfit1 ?? plan.takeProfit1,
         riskPercent: body?.riskPercent ?? plan.riskPercent,
+        entryPrice: body?.entryPrice ?? plan.entryPrice,
       },
       { readPlan, updatePlan, now },
     );
@@ -299,6 +311,10 @@ export async function openPlanTrades(body, deps = {}) {
   });
   if (!prices.ok) return { status: 422, body: prices };
   const fill = ready.bias === "BUY" ? prices.ask : prices.bid;
+  const rewarded = withFillReward(ready, fill);
+  const geometry = geometryOnly(rewarded);
+  if (!geometry.ok) return { status: 422, body: geometry };
+  ready = rewarded;
   const opened = [];
   for (let index = 0; index < count; index += 1) {
     const sent = await send({
@@ -331,5 +347,8 @@ export async function openPlanTrades(body, deps = {}) {
   if (!executed.ok) {
     return { status: 502, body: { ok: false, reason: "The trades opened, but the plan did not update.", opened, plan: ready } };
   }
-  return { status: 200, body: { ok: true, plan: executed.plan, opened, lotSize: lot, tradeCount: count } };
+  return {
+    status: 200,
+    body: { ok: true, plan: { ...executed.plan, entryPrice: fill, stopLoss: ready.stopLoss, takeProfit1: ready.takeProfit1 }, opened, lotSize: lot, tradeCount: count },
+  };
 }

@@ -58,36 +58,43 @@ function roundPrice(value) {
   return Math.round(value * factor) / factor;
 }
 
-export function withMinimumStop(plan) {
-  const buy = plan?.bias === "BUY";
-  const sell = plan?.bias === "SELL";
+export function planEntry(plan, entry) {
+  const fill = level(entry) || level(plan?.entryPrice);
+  if (fill) return fill;
   const entryMin = level(plan?.entryZoneMin);
   const entryMax = level(plan?.entryZoneMax);
-  const stop = level(plan?.stopLoss);
-  const minimum = minimumStopDistance(plan?.symbol);
-  if ((!buy && !sell) || !minimum || !entryMin || !entryMax || !stop) return plan;
-  if (buy) {
-    if (!(stop < entryMin) || entryMin - stop >= minimum) return plan;
-    return { ...plan, stopLoss: roundPrice(entryMin - minimum) };
-  }
-  if (!(stop > entryMax) || stop - entryMax >= minimum) return plan;
-  return { ...plan, stopLoss: roundPrice(entryMax + minimum) };
+  if (!entryMin || !entryMax) return 0;
+  return plan?.bias === "BUY" ? entryMax : entryMin;
 }
 
-export function withRewardTarget(plan, multiple = 2) {
+export function withMinimumStop(plan, entry) {
   const buy = plan?.bias === "BUY";
-  const entryMin = level(plan?.entryZoneMin);
-  const entryMax = level(plan?.entryZoneMax);
+  const sell = plan?.bias === "SELL";
+  const fill = planEntry(plan, entry);
   const stop = level(plan?.stopLoss);
-  const risk = buy ? entryMin - stop : stop - entryMax;
-  if (!(risk > 0) || !(multiple > 0)) return plan;
-  const takeProfit1 = roundPrice(buy ? entryMax + risk * multiple : entryMin - risk * multiple);
+  const minimum = minimumStopDistance(plan?.symbol);
+  if ((!buy && !sell) || !minimum || !fill || !stop) return plan;
+  if (buy) {
+    if (!(stop < fill) || fill - stop >= minimum) return plan;
+    return { ...plan, stopLoss: roundPrice(fill - minimum) };
+  }
+  if (!(stop > fill) || stop - fill >= minimum) return plan;
+  return { ...plan, stopLoss: roundPrice(fill + minimum) };
+}
+
+export function withRewardTarget(plan, multiple = 2, entry) {
+  const buy = plan?.bias === "BUY";
+  const fill = planEntry(plan, entry);
+  const stop = level(plan?.stopLoss);
+  const risk = buy ? fill - stop : stop - fill;
+  if (!(risk > 0) || !(multiple > 0) || !fill) return plan;
+  const takeProfit1 = roundPrice(buy ? fill + risk * multiple : fill - risk * multiple);
   const second = plan.takeProfit2 == null ? null : level(plan.takeProfit2);
   const takeProfit2 =
     second && (buy ? second > takeProfit1 : second < takeProfit1)
       ? second
-      : roundPrice(buy ? entryMax + risk * (multiple + 1) : entryMin - risk * (multiple + 1));
-  return { ...plan, takeProfit1, takeProfit2 };
+      : roundPrice(buy ? fill + risk * (multiple + 1) : fill - risk * (multiple + 1));
+  return { ...plan, entryPrice: fill, takeProfit1, takeProfit2 };
 }
 
 export function guardPlan({ plan, liveBid, symbol, requireLive = true }) {
@@ -102,15 +109,15 @@ export function guardPlan({ plan, liveBid, symbol, requireLive = true }) {
   const stop = level(plan.stopLoss);
   const target = level(plan.takeProfit1);
   const second = plan.takeProfit2 == null ? null : level(plan.takeProfit2);
-  if (!entryMin || !entryMax || entryMin >= entryMax || !stop || !target) {
+  const entry = planEntry(plan);
+  if (!entryMin || !entryMax || entryMin >= entryMax || !stop || !target || !entry) {
     return { ok: false, reason: "The stop and target do not fit that entry zone." };
   }
   const geometry =
     plan.bias === "BUY"
-      ? stop < entryMin && target > entryMax && (second == null || second > target)
-      : stop > entryMax && target < entryMin && (second == null || (second > 0 && second < target));
+      ? stop < entry && target > entry && (second == null || second > target)
+      : stop > entry && target < entry && (second == null || (second > 0 && second < target));
   if (!geometry) return { ok: false, reason: "The stop and target do not fit that entry zone." };
-  const entry = plan.bias === "BUY" ? entryMin : entryMax;
   const distance = Math.abs(entry - stop);
   const minimum = minimumStopDistance(symbol || plan.symbol);
   if (minimum && distance < minimum) return { ok: false, reason: "The stop is too close to the entry." };
@@ -198,10 +205,11 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
   if (!plan) return { ok: false, reason: "The chart reader could not read that image." };
   const symbol = plan.symbol || hinted;
   if (!symbol) return { ok: false, reason: "The symbol was not visible on that chart." };
-  const spaced = withMinimumStop({ ...plan, symbol });
+  const fill = hasLive ? (plan.bias === "BUY" ? ask : bid) : 0;
+  const spaced = withMinimumStop({ ...plan, symbol }, fill);
   const guarded = guardPlan({ plan: spaced, liveBid: bid, symbol, requireLive: hasLive });
   if (!guarded.ok) return guarded;
-  const targeted = withRewardTarget(spaced);
+  const targeted = withRewardTarget(spaced, 2, fill);
   const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol, requireLive: hasLive });
   if (!checked.ok) return checked;
   return { ok: true, plan: targeted };
