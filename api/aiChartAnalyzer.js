@@ -58,6 +58,22 @@ function roundPrice(value) {
   return Math.round(value * factor) / factor;
 }
 
+export function withMinimumStop(plan) {
+  const buy = plan?.bias === "BUY";
+  const sell = plan?.bias === "SELL";
+  const entryMin = level(plan?.entryZoneMin);
+  const entryMax = level(plan?.entryZoneMax);
+  const stop = level(plan?.stopLoss);
+  const minimum = minimumStopDistance(plan?.symbol);
+  if ((!buy && !sell) || !minimum || !entryMin || !entryMax || !stop) return plan;
+  if (buy) {
+    if (!(stop < entryMin) || entryMin - stop >= minimum) return plan;
+    return { ...plan, stopLoss: roundPrice(entryMin - minimum) };
+  }
+  if (!(stop > entryMax) || stop - entryMax >= minimum) return plan;
+  return { ...plan, stopLoss: roundPrice(entryMax + minimum) };
+}
+
 export function withRewardTarget(plan, multiple = 2) {
   const buy = plan?.bias === "BUY";
   const entryMin = level(plan?.entryZoneMin);
@@ -182,9 +198,10 @@ export async function analyzeChart({ imageUrlOrBase64, liveSymbol, liveBid, live
   if (!plan) return { ok: false, reason: "The chart reader could not read that image." };
   const symbol = plan.symbol || hinted;
   if (!symbol) return { ok: false, reason: "The symbol was not visible on that chart." };
-  const guarded = guardPlan({ plan: { ...plan, symbol }, liveBid: bid, symbol, requireLive: hasLive });
+  const spaced = withMinimumStop({ ...plan, symbol });
+  const guarded = guardPlan({ plan: spaced, liveBid: bid, symbol, requireLive: hasLive });
   if (!guarded.ok) return guarded;
-  const targeted = withRewardTarget({ ...plan, symbol });
+  const targeted = withRewardTarget(spaced);
   const checked = guardPlan({ plan: { ...targeted, isValidChart: true }, liveBid: bid, symbol, requireLive: hasLive });
   if (!checked.ok) return checked;
   return { ok: true, plan: targeted };

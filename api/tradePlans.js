@@ -1,5 +1,5 @@
 import { supabase } from "../src/supabase.js";
-import { analyzeChart, guardPlan } from "./aiChartAnalyzer.js";
+import { analyzeChart, guardPlan, withMinimumStop, withRewardTarget } from "./aiChartAnalyzer.js";
 import { brokerBase, liveQuote, sendMarketOrder } from "./mt5.js";
 
 const SOURCES = new Set(["SCREENSHOT_UPLOAD", "PRE_SESSION_CRON"]);
@@ -158,8 +158,11 @@ export async function createPendingPlan(body, deps = {}) {
     fetchImpl: deps.fetchImpl,
   });
   if (!prices.ok) return { status: 422, body: prices };
+  const spaced = withRewardTarget(
+    withMinimumStop({ ...analysis.plan, isValidChart: true, symbol: prices.symbol }),
+  );
   const checked = guardPlan({
-    plan: { ...analysis.plan, isValidChart: true, symbol: prices.symbol },
+    plan: spaced,
     liveBid: prices.bid,
     symbol: prices.symbol,
   });
@@ -175,9 +178,9 @@ export async function createPendingPlan(body, deps = {}) {
     executionTrigger: analysis.plan.executionTrigger,
     entryZoneMin: analysis.plan.entryZoneMin,
     entryZoneMax: analysis.plan.entryZoneMax,
-    stopLoss: analysis.plan.stopLoss,
-    takeProfit1: analysis.plan.takeProfit1,
-    takeProfit2: analysis.plan.takeProfit2,
+    stopLoss: spaced.stopLoss,
+    takeProfit1: spaced.takeProfit1,
+    takeProfit2: spaced.takeProfit2,
     riskPercent: 1,
     confidenceScore: analysis.plan.confidenceScore,
     setupSummary: analysis.plan.setupSummary,
