@@ -21,23 +21,55 @@ export function cleanSession(value) {
 
 export function cleanSymbol(value) {
   const symbol = String(value || "").trim().toUpperCase();
-  return /^[A-Z0-9._+]{3,20}$/.test(symbol) ? symbol : "";
+  return /^[A-Z0-9._+#-]{3,24}$/.test(symbol) ? symbol : "";
 }
 
-export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) {
-  const id = cleanSession(sessionId);
-  const name = cleanSymbol(symbol);
-  if (!id || !name) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
-  const root = String(base || brokerBase()).replace(/\/$/, "");
-  let response;
-  try {
-    const url = new URL("/GetQuote", `${root}/`);
-    url.searchParams.set("id", id);
-    url.searchParams.set("symbol", name);
-    response = await fetchImpl(url, { method: "GET", headers: { accept: "application/json" } });
-  } catch {
-    return { ok: false, reason: "The live price did not come back." };
-  }
+function brokerSymbol(value) {
+  const symbol = String(value || "").trim();
+  return /^[A-Za-z0-9._+#-]{3,24}$/.test(symbol) ? symbol : "";
+}
+
+function compactSymbol(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function goldRequest(symbol) {
+  const name = compactSymbol(symbol);
+  return name === "GOLD" || name.startsWith("GOLD") || name.includes("XAU");
+}
+
+export function matchBrokerSymbol(requested, symbols) {
+  const wanted = cleanSymbol(requested);
+  if (!wanted) return "";
+  const list = (Array.isArray(symbols) ? symbols : []).map((item) => brokerSymbol(item)).filter(Boolean);
+  const exact = list.find((item) => item.toUpperCase() === wanted);
+  if (exact) return exact;
+  const compact = compactSymbol(wanted);
+  const aliases = goldRequest(wanted) ? ["XAUUSD", "GOLD"] : [compact];
+  const matches = list.filter((item) => {
+    const name = compactSymbol(item);
+    return aliases.some((alias) => name === alias || name.startsWith(alias));
+  });
+  matches.sort((left, right) => left.length - right.length || left.localeCompare(right));
+  return matches[0] || "";
+}
+
+function lostSession(data) {
+  const code = String(data?.code || "").toUpperCase();
+  return code === "INVALID_TOKEN" || code === "65536";
+}
+
+function quotePrices(data) {
+  const bid = Number(data?.bid ?? data?.Bid);
+  const ask = Number(data?.ask ?? data?.Ask);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) return null;
+  return { bid, ask };
+}
+
+async function brokerGet(root, path, params, fetchImpl) {
+  const url = new URL(path, `${root}/`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  const response = await fetchImpl(url, { method: "GET", headers: { accept: "application/json" } });
   const text = await response.text();
   let data = null;
   try {
@@ -45,13 +77,66 @@ export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) 
   } catch {
     data = null;
   }
-  if (!response.ok || data?.code) return { ok: false, reason: "The live price did not come back." };
-  const bid = Number(data?.bid ?? data?.Bid);
-  const ask = Number(data?.ask ?? data?.Ask);
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) {
+  return { response, data };
+}
+
+async function readQuote(root, id, symbol, fetchImpl) {
+  const { response, data } = await brokerGet(
+    root,
+    "/GetQuote",
+    { id, symbol, msNotOlder: 5000 },
+    fetchImpl,
+  );
+  if (lostSession(data)) return { lost: true };
+  const prices = !response.ok || data?.code ? null : quotePrices(data);
+  return prices ? { ok: true, symbol, ...prices } : { ok: false };
+}
+
+async function subscribeSymbol(root, id, symbol, fetchImpl) {
+  const { data } = await brokerGet(root, "/Subscribe", { id, symbol, interval: 0 }, fetchImpl);
+  return !lostSession(data);
+}
+
+async function brokerSymbols(root, id, fetchImpl) {
+  const { data } = await brokerGet(root, "/SymbolList", { id }, fetchImpl);
+  if (lostSession(data)) return { lost: true, symbols: [] };
+  if (Array.isArray(data)) return { symbols: data };
+  if (Array.isArray(data?.symbols)) return { symbols: data.symbols };
+  return { symbols: [] };
+}
+
+export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) {
+  const id = cleanSession(sessionId);
+  const name = cleanSymbol(symbol);
+  if (!id || !name) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  try {
+    const first = await readQuote(root, id, name, fetchImpl);
+    if (first.lost) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+    if (first.ok) return first;
+
+    if (!(await subscribeSymbol(root, id, name, fetchImpl))) {
+      return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+    }
+    const subscribed = await readQuote(root, id, name, fetchImpl);
+    if (subscribed.lost) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+    if (subscribed.ok) return subscribed;
+
+    const listed = await brokerSymbols(root, id, fetchImpl);
+    if (listed.lost) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+    const resolved = matchBrokerSymbol(name, listed.symbols);
+    if (resolved && resolved.toUpperCase() !== name) {
+      if (!(await subscribeSymbol(root, id, resolved, fetchImpl))) {
+        return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+      }
+      const matched = await readQuote(root, id, resolved, fetchImpl);
+      if (matched.lost) return { ok: false, reason: "Connect MetaTrader before reading a chart." };
+      if (matched.ok) return matched;
+    }
+    return { ok: false, reason: "The live price did not come back." };
+  } catch {
     return { ok: false, reason: "The live price did not come back." };
   }
-  return { ok: true, symbol: name, bid, ask };
 }
 
 function failureReason(code) {
