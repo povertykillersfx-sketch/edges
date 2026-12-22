@@ -24,13 +24,11 @@ function rewardToRisk(plan, stopLoss, takeProfit1) {
   return `1:${shown}`;
 }
 
-export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5 }) {
+export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
   const inputRef = useRef(null);
   const previewRef = useRef("");
   const [preview, setPreview] = useState("");
   const [image, setImage] = useState(null);
-  const [symbol, setSymbol] = useState(symbolHint || "XAUUSD");
-  const [chosenLicense, setChosenLicense] = useState(licenseId || licenses[0]?.id || "");
   const [phase, setPhase] = useState("upload");
   const [step, setStep] = useState(0);
   const [plan, setPlan] = useState(null);
@@ -67,9 +65,9 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
   }
 
   async function analyze() {
-    const license = licenses.find((item) => item.id === chosenLicense);
+    const license = licenses.find((item) => item.id === licenseId) || licenses[0];
     if (!license) {
-      setNotice("Choose an active license.");
+      setNotice("This desk has no active license.");
       return;
     }
     if (!image) {
@@ -80,10 +78,6 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
       setNotice("Connect MetaTrader before reading a chart.");
       return;
     }
-    if (symbol.trim().length < 3) {
-      setNotice("Enter the symbol on the chart.");
-      return;
-    }
     setNotice("");
     setPhase("loading");
     try {
@@ -92,7 +86,6 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           image: chartPayload(image),
-          symbol: symbol.trim(),
           sessionId: mt5.accountId,
           licenseCode: license.code,
           email,
@@ -184,21 +177,6 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
               chooseFile(file);
             }}
           />
-          <label className="scan-symbol">
-            Symbol
-            <input value={symbol} onChange={(event) => setSymbol(event.target.value.toUpperCase())} placeholder="XAUUSD" />
-          </label>
-          <label className="scan-symbol">
-            License
-            <select value={chosenLicense} onChange={(event) => setChosenLicense(event.target.value)}>
-              {licenses.length === 0 && <option value="">No active license</option>}
-              {licenses.map((license) => (
-                <option key={license.id} value={license.id}>
-                  {license.eaName || license.label || license.code}
-                </option>
-              ))}
-            </select>
-          </label>
         </>
       )}
 
@@ -220,7 +198,9 @@ export function AiChartScannerCard({ email, licenses, licenseId, symbolHint, mt5
 
       {plan && (phase === "confirm" || phase === "armed") && (
         <div className="ai-confirm">
-          <p className={`ai-bias ${plan.bias === "BUY" ? "buy" : "sell"}`}>{plan.bias === "BUY" ? "Buy" : "Sell"}</p>
+          <p className={`ai-bias ${plan.bias === "BUY" ? "buy" : "sell"}`}>
+            {plan.bias === "BUY" ? "Buy" : "Sell"} {plan.symbol}
+          </p>
           <p className="ai-zone">
             Entry {formatPrice(plan.symbol, plan.entryZoneMin)} – {formatPrice(plan.symbol, plan.entryZoneMax)}
           </p>

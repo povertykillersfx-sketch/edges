@@ -782,7 +782,6 @@ export default function App() {
                 email={portal.identity.email}
                 licenses={portal.keys.filter((key) => key.status === "active")}
                 licenseId={portal.identity.licenseId}
-                symbolHint={picked[0] || "XAUUSD"}
                 mt5={mt5}
               />
             </section>
