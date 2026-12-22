@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { chartKey, readChart } from "./api/readChart.js";
 import { searchBrokers } from "./api/brokers.js";
 import { brokerBase, connectBroker, stopBroker } from "./api/mt5.js";
-import { armPendingPlan, createPendingPlan } from "./api/tradePlans.js";
+import { armPendingPlan, createPendingPlan, openPlanTrades } from "./api/tradePlans.js";
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -83,6 +83,18 @@ function aiPlanApi() {
           sendJson(res, result.status, result.body);
         } catch {
           sendJson(res, 502, { ok: false, reason: "The plan did not reach the desk." });
+        }
+      });
+      server.middlewares.use("/api/ai/open-trades", async (req, res) => {
+        if (req.method !== "POST") {
+          sendJson(res, 405, { ok: false, reason: "That plan was not found." });
+          return;
+        }
+        try {
+          const result = await openPlanTrades(await readJsonBody(req));
+          sendJson(res, result.status, result.body);
+        } catch {
+          sendJson(res, 502, { ok: false, reason: "The broker server did not respond. Try again." });
         }
       });
     },

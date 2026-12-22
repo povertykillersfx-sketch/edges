@@ -720,6 +720,10 @@ button {
   margin-top: 12px;
 }
 
+.ai-confirm .connect-btn {
+  width: 100%;
+}
+
 .connect-btn.ghost {
   background: transparent;
   color: var(--lime);

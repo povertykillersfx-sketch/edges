@@ -139,6 +139,77 @@ export async function liveQuote({ sessionId, symbol, base, fetchImpl = fetch }) 
   }
 }
 
+function orderFailure(data) {
+  const code = String(data?.code || "").toUpperCase();
+  if (code === "INVALID_TOKEN" || code === "65536") {
+    return "Connect MetaTrader before sending a trade.";
+  }
+  if (code === "MARKET_CLOSED" || code === "10018") return "The market is closed for that symbol.";
+  if (code === "NOT_MONEY" || code === "10019") return "The account does not have enough margin.";
+  if (code === "INVALID_VOLUME" || code === "10014") return "That lot size is not allowed on this account.";
+  if (code === "INVALID_STOPS" || code === "10016") return "The stop and target do not fit that entry zone.";
+  if (code === "TRADE_DISABLED" || code === "10027") return "Algo trading is disabled on this MetaTrader account.";
+  return "The broker did not open that trade.";
+}
+
+function readOpenedOrder(data) {
+  const ticket = Number(data?.ticket ?? data?.Ticket);
+  if (!Number.isFinite(ticket) || ticket <= 0) return null;
+  const price = Number(data?.openPrice ?? data?.OpenPrice);
+  return {
+    ticket,
+    price: Number.isFinite(price) && price > 0 ? price : null,
+    symbol: String(data?.symbol || data?.Symbol || ""),
+  };
+}
+
+export async function sendMarketOrder({
+  sessionId,
+  symbol,
+  side,
+  volume,
+  stopLoss,
+  takeProfit,
+  price,
+  base,
+  fetchImpl = fetch,
+}) {
+  const id = cleanSession(sessionId);
+  const name = brokerSymbol(symbol) || cleanSymbol(symbol);
+  const lots = Math.round(Number(volume) * 100) / 100;
+  const operation = side === "BUY" || side === "buy" ? "Buy" : side === "SELL" || side === "sell" ? "Sell" : "";
+  if (!id || !name || !operation) return { ok: false, reason: "Connect MetaTrader before sending a trade." };
+  if (!Number.isFinite(lots) || lots < 0.01 || lots > 100) return { ok: false, reason: "Enter the lot size." };
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  const stop = Number(stopLoss);
+  const target = Number(takeProfit);
+  const fill = Number(price);
+  try {
+    const { response, data } = await brokerGet(
+      root,
+      "/OrderSendSafe",
+      {
+        id,
+        symbol: name,
+        operation,
+        volume: lots,
+        ...(Number.isFinite(fill) && fill > 0 ? { price: fill } : {}),
+        slippage: 30,
+        ...(Number.isFinite(stop) && stop > 0 ? { stoploss: stop } : {}),
+        ...(Number.isFinite(target) && target > 0 ? { takeprofit: target } : {}),
+        comment: "EA Host Hub",
+      },
+      fetchImpl,
+    );
+    if (lostSession(data)) return { ok: false, reason: "Connect MetaTrader before sending a trade." };
+    const opened = readOpenedOrder(data);
+    if (!response.ok || data?.code || !opened) return { ok: false, reason: orderFailure(data) };
+    return { ok: true, ...opened, symbol: opened.symbol || name, volume: lots, side: operation === "Buy" ? "buy" : "sell" };
+  } catch {
+    return { ok: false, reason: "The broker server did not respond. Try again." };
+  }
+}
+
 function failureReason(code) {
   if (code === "INVALID_ACCOUNT") {
     return "The MetaTrader login was refused. Check the account, password, and server.";

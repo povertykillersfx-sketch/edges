@@ -1,6 +1,6 @@
 import { supabase } from "../src/supabase.js";
 import { analyzeChart, guardPlan } from "./aiChartAnalyzer.js";
-import { brokerBase, liveQuote } from "./mt5.js";
+import { brokerBase, liveQuote, sendMarketOrder } from "./mt5.js";
 
 const SOURCES = new Set(["SCREENSHOT_UPLOAD", "PRE_SESSION_CRON"]);
 const FOUR_HOURS = 4 * 60 * 60 * 1000;
@@ -117,6 +117,16 @@ function cleanRisk(value) {
   return risk >= 0.1 && risk <= 10 ? risk : 0;
 }
 
+function cleanLot(value) {
+  const lot = Math.round(Number(value) * 100) / 100;
+  return Number.isFinite(lot) && lot >= 0.01 && lot <= 100 ? lot : 0;
+}
+
+function cleanCount(value) {
+  const count = Math.round(Number(value));
+  return Number.isInteger(count) && count >= 1 && count <= 20 ? count : 0;
+}
+
 export async function createPendingPlan(body, deps = {}) {
   const email = String(body?.email || "").trim().toLowerCase();
   const source = SOURCES.has(body?.source) ? body.source : "SCREENSHOT_UPLOAD";
@@ -222,4 +232,101 @@ export async function armPendingPlan(body, deps = {}) {
   const armed = await updatePlan({ ...next, status: "ARMED" });
   if (!armed.ok) return { status: 502, body: armed };
   return { status: 200, body: { ok: true, plan: armed.plan } };
+}
+
+export async function openPlanTrades(body, deps = {}) {
+  const readPlan = deps.readPlan || defaultReadPlan;
+  const updatePlan = deps.updatePlan || defaultUpdatePlan;
+  const quote = deps.liveQuote || liveQuote;
+  const send = deps.sendMarketOrder || sendMarketOrder;
+  const now = deps.now || Date.now;
+  const existing = await readPlan(String(body?.id || ""));
+  if (!existing.ok) return { status: 422, body: existing };
+  const plan = existing.plan;
+  if (plan.status === "EXECUTED") {
+    return { status: 422, body: { ok: false, reason: "Those trades are already open." } };
+  }
+  if (plan.status !== "PENDING_CONFIRMATION" && plan.status !== "ARMED") {
+    return { status: 422, body: { ok: false, reason: "That plan can no longer open trades." } };
+  }
+  if (Date.parse(plan.expiresAt) <= now()) {
+    return { status: 422, body: { ok: false, reason: "That plan has expired." } };
+  }
+  const email = String(body?.email || "").trim().toLowerCase();
+  if (plan.userId && email && plan.userId !== email) {
+    return { status: 422, body: { ok: false, reason: "That plan can no longer open trades." } };
+  }
+  const lot = cleanLot(body?.lotSize);
+  if (!lot) return { status: 422, body: { ok: false, reason: "Enter the lot size." } };
+  const count = cleanCount(body?.tradeCount);
+  if (!count) return { status: 422, body: { ok: false, reason: "Enter how many trades." } };
+  const sessionId = String(body?.sessionId || "").trim();
+  if (!sessionId) return { status: 422, body: { ok: false, reason: "Connect MetaTrader before sending a trade." } };
+
+  let ready = plan;
+  if (plan.status === "PENDING_CONFIRMATION") {
+    const armed = await armPendingPlan(
+      {
+        id: plan.id,
+        email,
+        stopLoss: body?.stopLoss ?? plan.stopLoss,
+        takeProfit1: body?.takeProfit1 ?? plan.takeProfit1,
+        riskPercent: body?.riskPercent ?? plan.riskPercent,
+      },
+      { readPlan, updatePlan, now },
+    );
+    if (!armed.body?.ok) return armed;
+    ready = armed.body.plan;
+  } else if (body?.stopLoss != null || body?.takeProfit1 != null) {
+    const next = {
+      ...plan,
+      stopLoss: Number(body?.stopLoss ?? plan.stopLoss),
+      takeProfit1: Number(body?.takeProfit1 ?? plan.takeProfit1),
+    };
+    const geometry = geometryOnly(next);
+    if (!geometry.ok) return { status: 422, body: geometry };
+    ready = next;
+  }
+
+  const prices = await quote({
+    sessionId,
+    symbol: ready.symbol,
+    base: brokerBase(),
+    fetchImpl: deps.fetchImpl,
+  });
+  if (!prices.ok) return { status: 422, body: prices };
+  const fill = ready.bias === "BUY" ? prices.ask : prices.bid;
+  const opened = [];
+  for (let index = 0; index < count; index += 1) {
+    const sent = await send({
+      sessionId,
+      symbol: prices.symbol,
+      side: ready.bias,
+      volume: lot,
+      stopLoss: ready.stopLoss,
+      takeProfit: ready.takeProfit1,
+      price: fill,
+      base: brokerBase(),
+      fetchImpl: deps.fetchImpl,
+    });
+    if (!sent.ok) {
+      return {
+        status: 422,
+        body: {
+          ok: false,
+          reason: opened.length
+            ? `${sent.reason} ${opened.length} of ${count} trades opened.`
+            : sent.reason,
+          opened,
+          plan: ready,
+        },
+      };
+    }
+    opened.push(sent);
+  }
+  const executed = await updatePlan({ ...ready, status: "EXECUTED" });
+  if (!executed.ok) {
+    return { status: 502, body: { ok: false, reason: "The trades opened, but the plan did not update.", opened, plan: ready } };
+  }
+  return { status: 200, body: { ok: true, plan: executed.plan, opened, lotSize: lot, tradeCount: count } };
 }

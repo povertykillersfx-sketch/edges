@@ -1,0 +1,26 @@
+import { openPlanTrades } from "../tradePlans.js";
+
+function readJson(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") {
+    try {
+      return JSON.parse(req.body || "{}");
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, reason: "That plan was not found." });
+    return;
+  }
+  try {
+    const result = await openPlanTrades(readJson(req));
+    res.status(result.status).json(result.body);
+  } catch {
+    res.status(502).json({ ok: false, reason: "The broker server did not respond. Try again." });
+  }
+}
