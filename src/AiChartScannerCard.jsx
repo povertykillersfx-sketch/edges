@@ -13,11 +13,28 @@ function chartPayload(image) {
   return canvas.toDataURL("image/jpeg", 0.72);
 }
 
+function planEntry(plan) {
+  const fill = Number(plan?.entryPrice);
+  if (Number.isFinite(fill) && fill > 0) return fill;
+  return plan?.bias === "BUY" ? Number(plan?.entryZoneMax) : Number(plan?.entryZoneMin);
+}
+
+function rewardTarget(plan, stopLoss, multiple = 2) {
+  const entry = planEntry(plan);
+  const stop = Number(stopLoss);
+  const risk = plan.bias === "BUY" ? entry - stop : stop - entry;
+  if (!(entry > 0) || !(risk > 0) || !(multiple > 0)) return "";
+  const target = plan.bias === "BUY" ? entry + risk * multiple : entry - risk * multiple;
+  const digits = Math.abs(target) >= 100 ? 2 : Math.abs(target) >= 10 ? 3 : 5;
+  return String(Number(target.toFixed(digits)));
+}
+
 function rewardToRisk(plan, stopLoss, takeProfit1) {
   const stop = Number(stopLoss);
   const target = Number(takeProfit1);
-  const risk = plan.bias === "BUY" ? plan.entryZoneMin - stop : stop - plan.entryZoneMax;
-  const reward = plan.bias === "BUY" ? target - plan.entryZoneMax : plan.entryZoneMin - target;
+  const entry = planEntry(plan);
+  const risk = plan.bias === "BUY" ? entry - stop : stop - entry;
+  const reward = plan.bias === "BUY" ? target - entry : entry - target;
   if (!(risk > 0) || !(reward > 0)) return "";
   const ratio = reward / risk;
   const shown = Math.abs(ratio - Math.round(ratio)) < 0.05 ? String(Math.round(ratio)) : ratio.toFixed(1);
@@ -34,6 +51,7 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
   const [plan, setPlan] = useState(null);
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
+  const [secondTarget, setSecondTarget] = useState("");
   const [riskPercent, setRiskPercent] = useState("1.0");
   const [tradeCount, setTradeCount] = useState("1");
   const [lotSize, setLotSize] = useState("0.10");
@@ -103,7 +121,8 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
       }
       setPlan(result.plan);
       setStopLoss(String(result.plan.stopLoss));
-      setTakeProfit(String(result.plan.takeProfit1));
+      setTakeProfit(rewardTarget(result.plan, result.plan.stopLoss) || String(result.plan.takeProfit1));
+      setSecondTarget(rewardTarget(result.plan, result.plan.stopLoss, 3) || String(result.plan.takeProfit2 ?? ""));
       setRiskPercent(String(result.plan.riskPercent ?? 1));
       setTradeCount("1");
       setLotSize("0.10");
@@ -143,6 +162,7 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
           stopLoss,
           takeProfit1: takeProfit,
           riskPercent,
+          entryPrice: plan.entryPrice,
           lotSize: lot,
           tradeCount: count,
         }),
@@ -232,16 +252,26 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
             {plan.bias === "BUY" ? "Buy" : "Sell"} {plan.symbol}
           </p>
           <p className="ai-zone">
-            Entry {formatPrice(plan.symbol, plan.entryZoneMin)} – {formatPrice(plan.symbol, plan.entryZoneMax)}
+            Entry {formatPrice(plan.symbol, planEntry(plan))}
           </p>
           <div className="scan-fields">
             <label>
               Stop loss
-              <input value={stopLoss} inputMode="decimal" onChange={(event) => setStopLoss(event.target.value)} readOnly={phase !== "confirm"} />
+              <input
+                value={stopLoss}
+                inputMode="decimal"
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setStopLoss(next);
+                  setTakeProfit(rewardTarget(plan, next) || takeProfit);
+                  setSecondTarget(rewardTarget(plan, next, 3) || secondTarget);
+                }}
+                readOnly={phase !== "confirm"}
+              />
             </label>
             <label>
               Take profit
-              <input value={takeProfit} inputMode="decimal" onChange={(event) => setTakeProfit(event.target.value)} readOnly={phase !== "confirm"} />
+              <input value={takeProfit} inputMode="decimal" readOnly />
             </label>
           </div>
           <div className="scan-fields">
@@ -251,8 +281,8 @@ export function AiChartScannerCard({ email, licenses, licenseId, mt5 }) {
             </label>
             <p className="ai-rr">{ratio ? `R:R ${ratio}` : "R:R"}</p>
           </div>
-          {plan.takeProfit2 != null && (
-            <p className="ai-second">Second target {formatPrice(plan.symbol, plan.takeProfit2)}</p>
+          {secondTarget && (
+            <p className="ai-second">Second target {formatPrice(plan.symbol, Number(secondTarget))}</p>
           )}
           <p className="ai-summary">{plan.setupSummary}</p>
           {phase !== "opened" && (
