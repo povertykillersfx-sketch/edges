@@ -15,14 +15,19 @@ import {
 import { isRemote } from "./supabase.js";
 import {
   clearClientSession,
+  clientEmailState,
+  clientLoginGate,
   clientSeat,
   clientSeatForDevice,
+  deskForEmail,
   deviceId,
   emailAlreadyUsed,
+  pendingClientSignup,
   writeClientSession,
   formatElapsed,
   formatPrice,
 } from "./session.js";
+import { clearPendingSignup, redirectToPayment, rememberPendingSignup } from "./payment.js";
 import {
   IconHome,
   IconRemove,
@@ -358,8 +363,7 @@ export default function App() {
     const address = (person?.email || "").trim().toLowerCase();
     const match = (list) =>
       (list ?? []).find((item) => person?.id && item.id === person.id) ??
-      (list ?? []).find((item) => address && item.email.toLowerCase() === address) ??
-      null;
+      (address ? deskForEmail(list, address) : null);
     if (!isRemote) return match(portalRef.current.subscriptions);
     const remote = await loadRemotePortal();
     if (!remote) throw new Error("The desk did not respond.");
@@ -375,13 +379,56 @@ export default function App() {
     return latest;
   }
 
-  function signUp(person) {
+  async function clientSignupStatus(address) {
+    const read = (desk) => clientEmailState(address, desk.subscriptions, desk.mentors);
+    const local = read(portalRef.current);
+    if (local === "taken") return { status: "taken", desk: portalRef.current };
+    if (!isRemote) return { status: local, desk: portalRef.current };
+    const remote = await loadRemotePortal();
+    if (!remote) throw new Error("The desk did not respond.");
+    const merged = mergePortal(portalRef.current, remote, { takeRemoteIdentity: false });
+    const remoteStatus = read(merged);
+    if (local === "taken" || remoteStatus === "taken") return { status: "taken", desk: merged };
+    if (local === "pending" || remoteStatus === "pending") return { status: "pending", desk: merged };
+    return { status: "new", desk: merged };
+  }
+
+  async function signUp(person) {
+    const name = String(person.name || [person.firstName, person.lastName].filter(Boolean).join(" ") || "")
+      .trim()
+      .slice(0, 80);
+    const email = String(person.email || "").trim();
+    const { status, desk } = await clientSignupStatus(email);
+    if (status === "taken") {
+      const error = new Error("This email is already used.");
+      error.taken = true;
+      throw error;
+    }
+    if (status === "pending") {
+      const existing = pendingClientSignup(desk.subscriptions, email);
+      if (existing) {
+        setPortal((current) => ({
+          ...current,
+          subscriptions: current.subscriptions.some((item) => item.id === existing.id)
+            ? current.subscriptions.map((item) => (item.id === existing.id ? existing : item))
+            : [existing, ...current.subscriptions],
+        }));
+        try {
+          await saveSubscription(existing);
+        } catch {
+          toastRef.current("The signup did not reach the desk. Check the connection and try again.");
+          throw new Error("The signup did not reach the desk.");
+        }
+        rememberPendingSignup(existing);
+        return existing;
+      }
+    }
     const signup = {
       id: crypto.randomUUID(),
-      firstName: person.firstName,
-      lastName: person.lastName,
-      email: person.email,
-      holder: `${person.firstName} ${person.lastName}`,
+      firstName: name.slice(0, 40),
+      lastName: "",
+      email,
+      holder: name,
       status: "pending",
       plan: "",
       keyId: "",
@@ -393,9 +440,13 @@ export default function App() {
       ...current,
       subscriptions: [signup, ...current.subscriptions],
     }));
-    saveSubscription(signup).catch(() => {
+    try {
+      await saveSubscription(signup);
+    } catch {
       toastRef.current("The signup did not reach the desk. Check the connection and try again.");
-    });
+      throw new Error("The signup did not reach the desk.");
+    }
+    rememberPendingSignup(signup);
     return signup;
   }
 
@@ -464,6 +515,8 @@ export default function App() {
       return "The desk did not respond. Try again.";
     }
     const phone = deviceId();
+    const gate = clientLoginGate(desk.subscriptions, email);
+    if (!gate.ok) return gate.reason;
     const seat = clientSeat({
       email,
       key,
@@ -495,38 +548,24 @@ export default function App() {
       mine.find((item) => item.status === "active") ||
       mine.find((item) => signupId && item.id === signupId) ||
       mine.find((item) => item.status === "approved") ||
-      mine[0] ||
       null;
-    const claimed = seatRow
-      ? {
-          ...seatRow,
-          firstName: given || seatRow.firstName,
-          lastName: surname || seatRow.lastName,
-          status: "active",
-          keyId: bound.id,
-          deviceId: phone,
-        }
-      : {
-          id: crypto.randomUUID(),
-          firstName: given,
-          lastName: surname,
-          email: address,
-          holder: [given, surname].filter(Boolean).join(" ") || address,
-          plan: "",
-          keyId: bound.id,
-          deviceId: phone,
-          days: 0,
-          status: "active",
-          at: Date.now(),
-        };
-    const subscriptions = seatRow
-      ? combined.map((item) => {
-          if (item.id === claimed.id) return claimed;
-          if (item.email.toLowerCase() !== address.toLowerCase() || item.status === "declined") return item;
-          if (item.keyId && item.keyId !== bound.id) return { ...item, keyId: "" };
-          return item;
-        })
-      : [claimed, ...combined];
+    if (!seatRow || (seatRow.status !== "approved" && seatRow.status !== "active")) {
+      return "Wait for a super admin to approve this signup.";
+    }
+    const claimed = {
+      ...seatRow,
+      firstName: given || seatRow.firstName,
+      lastName: surname || seatRow.lastName,
+      status: "active",
+      keyId: bound.id,
+      deviceId: phone,
+    };
+    const subscriptions = combined.map((item) => {
+      if (item.id === claimed.id) return claimed;
+      if (item.email.toLowerCase() !== address.toLowerCase() || item.status === "declined") return item;
+      if (item.keyId && item.keyId !== bound.id) return { ...item, keyId: "" };
+      return item;
+    });
     try {
       await saveSubscription(claimed);
       for (const item of subscriptions) {
@@ -561,6 +600,7 @@ export default function App() {
     setMentorId("");
     setEntry("app");
     setPortalOpen(false);
+    clearPendingSignup();
     if (note) pushToast(note);
     return "";
   }
@@ -809,12 +849,13 @@ export default function App() {
       <ClientHome
         onSignIn={() => enterAuth({ entry: "app", step: "signin" })}
         onCreate={async (person) => {
-          if (await emailUsed(person.email)) return { taken: true };
-          return signUp(person);
+          try {
+            return await signUp(person);
+          } catch (cause) {
+            if (cause?.taken) return { taken: true };
+            throw cause;
+          }
         }}
-        onCheckPaid={checkApproval}
-        onFindKey={findLicenseKey}
-        onActivate={activateLicense}
       />
     );
   }
@@ -823,9 +864,13 @@ export default function App() {
     return (
       <Landing
         onClient={async (person) => {
-          if (await emailUsed(person.email)) return "This email is already used.";
-          const created = signUp(person);
-          enterAuth({ entry: "app", step: "waiting", id: created.id });
+          try {
+            await signUp(person);
+          } catch (cause) {
+            if (cause?.taken) return "This email is already used.";
+            return "The signup did not reach the desk. Check the connection and try again.";
+          }
+          redirectToPayment();
           return "";
         }}
         onMentor={async (person) => {

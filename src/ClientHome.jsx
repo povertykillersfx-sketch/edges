@@ -1,12 +1,9 @@
 import { useState } from "react";
+import { PAYSTACK_UNLOCK_URL, readPendingSignup, redirectToPayment } from "./payment.js";
 import { installClientApp, installOnArrivalPending, isAndroid, isIos } from "./pwa.js";
 import "./landing.css";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function compact(value) {
-  return value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
 
 function Step({ n, title, children }) {
   return (
@@ -20,15 +17,14 @@ function Step({ n, title, children }) {
   );
 }
 
-export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActivate }) {
+export function ClientHome({ onSignIn, onCreate }) {
+  const pending = readPendingSignup();
   const [installNote, setInstallNote] = useState(() =>
     installOnArrivalPending() ? "Tap Download to install the client app on this phone." : ""
   );
-  const [name, setName] = useState("");
-  const [surname, setSurname] = useState("");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [signup, setSignup] = useState(null);
+  const [name, setName] = useState(pending?.name || "");
+  const [email, setEmail] = useState(pending?.email || "");
+  const [signup, setSignup] = useState(pending);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -53,17 +49,16 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
 
   async function startSignup(event) {
     event.preventDefault();
-    const firstName = name.trim();
-    const lastName = surname.trim();
+    const holder = name.trim();
     const address = email.trim();
-    if (!firstName || !lastName || !EMAIL.test(address)) {
-      setError("Enter your name, surname, and a valid email address.");
+    if (!holder || !EMAIL.test(address)) {
+      setError("Enter your name and a valid email address.");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const created = await onCreate({ firstName, lastName, email: address });
+      const created = await onCreate({ name: holder, firstName: holder, lastName: "", email: address });
       if (created?.taken) {
         setError("This email is already used.");
         return;
@@ -72,58 +67,12 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
         setError("The signup did not reach the desk. Check the connection and try again.");
         return;
       }
-      setSignup(created);
-      setName(created.firstName || firstName);
-      setSurname(created.lastName || lastName);
-      setEmail(created.email || address);
-      setError("");
-    } catch {
-      setError("The desk did not respond. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmPaid() {
-    const typed = compact(code);
-    if (!typed) {
-      setError("Enter the license key your mentor sent you.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const latest = await onCheckPaid({ id: signup?.id, email: signup?.email || email });
-      if (latest?.status === "declined") {
-        setError("This signup was declined.");
-        return;
-      }
-      if (latest?.status !== "approved" && latest?.status !== "active") {
-        setError("The R400 payment is not confirmed yet. Pay the app unlock, then tap I've paid again.");
-        return;
-      }
-      const match = await onFindKey(typed);
-      if (!match) {
-        setError("That license key was not found.");
-        return;
-      }
-      if (match.status !== "active") {
-        setError("That license key is revoked.");
-        return;
-      }
-      const address = (signup?.email || email).trim().toLowerCase();
-      if (match.email && match.email.toLowerCase() !== address) {
-        setError("That license key does not match this email.");
-        return;
-      }
-      const problem = await onActivate({
-        firstName: signup?.firstName || name.trim(),
-        lastName: signup?.lastName || surname.trim(),
-        email: signup?.email || email.trim(),
-        key: match,
-        signupId: latest.id || signup?.id,
+      setSignup({
+        id: created.id,
+        name: created.holder || holder,
+        email: created.email || address,
       });
-      if (problem) setError(problem);
+      redirectToPayment();
     } catch {
       setError("The desk did not respond. Try again.");
     } finally {
@@ -154,7 +103,7 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
               Install EA Host Hub <span>on your phone.</span>
             </h1>
             <p className="landing-lead">
-              Follow the Android or iPhone steps, then sign up, pay the R400 once-off unlock, and enter the license key from your mentor.
+              Follow the Android or iPhone steps, then sign up with your name and email, pay the R400 once-off unlock, and wait for a super admin to approve you.
             </p>
             <div className="landing-cta">
               <button type="button" className="landing-gradient" onClick={download}>
@@ -239,73 +188,41 @@ export function ClientHome({ onSignIn, onCreate, onCheckPaid, onFindKey, onActiv
             </p>
             <h2>Sign up and pay</h2>
             <p className="landing-lead">
-              The app unlock is R400 once-off. Enter the license key your mentor sent you, pay the unlock, then tap I've paid.
+              Enter your name and email. After signup you pay the R400 once-off unlock. A super admin must approve you before you can log in with that email and the licence key from your mentor.
             </p>
             {!signup ? (
               <form className="client-home-form" onSubmit={startSignup}>
                 <label>
                   Name
-                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" autoComplete="given-name" />
-                </label>
-                <label>
-                  Surname
-                  <input value={surname} onChange={(event) => setSurname(event.target.value)} placeholder="Surname" autoComplete="family-name" />
+                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" autoComplete="name" />
                 </label>
                 <label>
                   Email
                   <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email address" autoComplete="email" />
                 </label>
-                <label>
-                  License key from your mentor
-                  <input
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
-                    placeholder="EDGX-XXXX-XXXX-XXXX"
-                    autoCapitalize="characters"
-                    autoCorrect="off"
-                    spellCheck="false"
-                  />
-                </label>
                 {error && <p className="landing-error">{error}</p>}
                 <button type="submit" className="landing-gradient" disabled={busy}>
-                  {busy ? "Checking" : "Continue to payment"}
+                  {busy ? "Sending" : "Continue to payment"}
                 </button>
               </form>
             ) : (
-              <form
-                className="client-home-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  confirmPaid();
-                }}
-              >
+              <div className="client-home-form">
                 <div className="client-home-pay">
                   <p>App unlock</p>
                   <strong>R400 once-off</strong>
-                  <span>Pay this fee to unlock the client app. Your mentor confirms the payment on the desk.</span>
+                  <span>Pay this fee, then wait for a super admin to approve {signup.email}.</span>
                 </div>
-                <label>
-                  License key from your mentor
-                  <input
-                    value={code}
-                    onChange={(event) => {
-                      setCode(event.target.value);
-                      setError("");
-                    }}
-                    placeholder="EDGX-XXXX-XXXX-XXXX"
-                    autoCapitalize="characters"
-                    autoCorrect="off"
-                    spellCheck="false"
-                  />
-                </label>
                 <p className="client-home-pay-note">
-                  Signed up as {signup.email}. Enter the key your mentor gave you, then tap I've paid after the R400 is confirmed.
+                  After approval, log in with {signup.email} and the licence key your mentor gave you. Unapproved signups cannot log in.
                 </p>
                 {error && <p className="landing-error">{error}</p>}
-                <button type="submit" className="landing-gradient" disabled={busy}>
-                  {busy ? "Checking" : "I've paid"}
+                <a className="landing-gradient" href={PAYSTACK_UNLOCK_URL}>
+                  Pay the unlock
+                </a>
+                <button type="button" className="landing-outline" onClick={onSignIn}>
+                  Log in
                 </button>
-              </form>
+              </div>
             )}
           </div>
         </section>

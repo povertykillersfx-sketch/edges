@@ -1086,6 +1086,8 @@ button {
   padding: 14px 16px;
   margin-top: 4px;
   box-shadow: 0 10px 24px rgba(16, 185, 129, 0.32);
+  text-align: center;
+  text-decoration: none;
 }
 
 .auth-submit:disabled {

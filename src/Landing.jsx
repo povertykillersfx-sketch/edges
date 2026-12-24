@@ -203,13 +203,12 @@ function AuthModal({ mode, busy, error, onClose, onClient, onMentor, onSignIn })
       });
       return;
     }
-    const firstName = name.trim();
-    const lastName = extra.trim();
-    if (!firstName || !lastName || !EMAIL.test(address)) {
-      onClient(null, "Enter your name, surname, and a valid email address.");
+    const holder = name.trim();
+    if (!holder || !EMAIL.test(address)) {
+      onClient(null, "Enter your name and a valid email address.");
       return;
     }
-    await onClient({ firstName, lastName, email: address });
+    await onClient({ name: holder, firstName: holder, lastName: "", email: address });
   }
 
   return (
@@ -231,21 +230,23 @@ function AuthModal({ mode, busy, error, onClose, onClient, onMentor, onSignIn })
         <p>
           {mentor
             ? "This opens a mentor account on the desk. An admin approves it before you can sign in and issue keys."
-            : "This sends a client signup to the desk. After approval you enter the licence key in the app. The app unlock is R400 once-off."}
+            : "Enter your name and email. After signup you pay the R400 unlock. A super admin must approve you before you can log in with that email and the licence key from your mentor."}
         </p>
         <label>
           {mentor ? "Full name" : "Name"}
           <input value={name} onChange={(event) => setName(event.target.value)} placeholder={mentor ? "Full name" : "Name"} autoComplete="name" />
         </label>
-        <label>
-          {mentor ? "Brand name" : "Surname"}
-          <input
-            value={extra}
-            onChange={(event) => setExtra(event.target.value)}
-            placeholder={mentor ? "Brand name" : "Surname"}
-            autoComplete={mentor ? "organization" : "family-name"}
-          />
-        </label>
+        {mentor && (
+          <label>
+            Brand name
+            <input
+              value={extra}
+              onChange={(event) => setExtra(event.target.value)}
+              placeholder="Brand name"
+              autoComplete="organization"
+            />
+          </label>
+        )}
         <label>
           Email
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email address" autoComplete="email" />
