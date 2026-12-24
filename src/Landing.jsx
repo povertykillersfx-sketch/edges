@@ -222,7 +222,7 @@ function AuthModal({ mode, busy, error, onClose, onClient, onMentor, onSignIn })
         onSubmit={submit}
       >
         <div className="landing-dialog-head">
-          <h3 id="landing-auth-title">{mentor ? "Create your mentor account" : "Unlock the client app"}</h3>
+          <h3 id="landing-auth-title">{mentor ? "Create your mentor account" : "Unlock EA Host Hub app"}</h3>
           <button type="button" onClick={onClose} aria-label="Close">
             <IconClose />
           </button>
@@ -230,7 +230,7 @@ function AuthModal({ mode, busy, error, onClose, onClient, onMentor, onSignIn })
         <p>
           {mentor
             ? "This opens a mentor account on the desk. An admin approves it before you can sign in and issue keys."
-            : "Enter your name and email. After signup you pay the R400 unlock. A super admin must approve you before you can log in with that email and the licence key from your mentor."}
+            : "Enter your name and email. After signup you pay the R400 unlock. Our team will approve you before you can log in with that email and the licence key from your mentor."}
         </p>
         <label>
           {mentor ? "Full name" : "Name"}

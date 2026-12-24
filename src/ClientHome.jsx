@@ -188,7 +188,7 @@ export function ClientHome({ onSignIn, onCreate }) {
             </p>
             <h2>Sign up and pay</h2>
             <p className="landing-lead">
-              Enter your name and email. After signup you pay the R400 once-off unlock. A super admin must approve you before you can log in with that email and the licence key from your mentor.
+              Enter your name and email. After signup you pay the R400 once-off unlock. Our team will approve you before you can log in with that email and the licence key from your mentor.
             </p>
             {!signup ? (
               <form className="client-home-form" onSubmit={startSignup}>
