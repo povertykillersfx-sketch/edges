@@ -205,8 +205,49 @@ export function deskForEmail(subscriptions, email) {
   );
 }
 
+export function pendingClientSignup(subscriptions, email) {
+  const address = String(email || "").trim().toLowerCase();
+  return (
+    (subscriptions ?? []).find(
+      (item) => String(item.email || "").toLowerCase() === address && item.status === "pending"
+    ) ?? null
+  );
+}
+
+export function clientEmailState(email, subscriptions, mentors) {
+  const address = String(email || "").trim().toLowerCase();
+  if (!address) return "new";
+  const mentor = (mentors ?? []).some(
+    (item) => String(item.email || "").toLowerCase() === address && item.status !== "declined"
+  );
+  if (mentor) return "taken";
+  const desk = deskForEmail(subscriptions, address);
+  if (!desk || desk.status === "declined") return "new";
+  if (desk.status === "pending") return "pending";
+  return "taken";
+}
+
+export function clientLoginGate(subscriptions, email) {
+  const desk = deskForEmail(subscriptions, email);
+  if (!desk) {
+    return { ok: false, reason: "Sign up with this email and wait for a super admin to approve it." };
+  }
+  if (desk.status === "pending") {
+    return { ok: false, reason: "Wait for a super admin to approve this signup." };
+  }
+  if (desk.status === "declined") {
+    return { ok: false, reason: "This signup was declined." };
+  }
+  if (desk.status !== "approved" && desk.status !== "active") {
+    return { ok: false, reason: "Wait for a super admin to approve this signup." };
+  }
+  return { ok: true, desk };
+}
+
 export function clientSeat({ email, key, subscriptions, deviceId: phone }) {
   const address = String(email || "").trim().toLowerCase();
+  const gate = clientLoginGate(subscriptions, address);
+  if (!gate.ok) return gate;
   const rows = (subscriptions ?? []).filter(
     (item) => String(item.email || "").toLowerCase() === address && item.status !== "declined"
   );

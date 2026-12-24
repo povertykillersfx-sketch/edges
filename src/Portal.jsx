@@ -699,7 +699,7 @@ function Subscriptions({ portal, onPatch }) {
   return (
     <>
       <p className="setting-copy">
-        Signups from the first page wait here. Approve one before that person can enter a license key.
+        Client signups wait here. Approve one before that person can log in with their email and the licence key from their mentor.
       </p>
       <p className="portal-label">Waiting</p>
       {pending.length === 0 ? (
@@ -735,7 +735,7 @@ function Subscriptions({ portal, onPatch }) {
                 <p className="setting-title">{item.holder}</p>
                 <p className="setting-copy">
                   {item.email}
-                  {item.status === "active" ? " · Licensed" : " · Can enter a license key"}
+                  {item.status === "active" ? " · Licensed" : " · Can log in with email and licence key"}
                   {item.plan ? ` · ${planName(item.plan)}` : ""}
                 </p>
               </div>
