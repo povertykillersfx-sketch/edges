@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ADMIN_EMAIL, ADMIN_PASSWORD_HASH } from "./admin.js";
-import { deskForEmail } from "./session.js";
+import { PAYSTACK_UNLOCK_URL, readPendingSignup, redirectToPayment } from "./payment.js";
+import { clientLoginGate, deskForEmail } from "./session.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -17,24 +18,24 @@ async function hashPassword(value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function resumeDesk(subscriptions) {
-  const pending = (subscriptions ?? []).find((item) => item.status === "pending");
-  if (pending) return pending;
-  return (subscriptions ?? []).find((item) => item.status === "approved" && !item.keyId) ?? null;
-}
-
-function approvedDesk(subscriptions) {
-  return (subscriptions ?? []).find((item) => item.status === "approved" && !item.keyId) ?? null;
-}
-
-function gateStart(subscriptions) {
-  if (approvedDesk(subscriptions)) return "signin";
-  if ((subscriptions ?? []).some((item) => item.status === "pending")) return "waiting";
-  return "details";
+function pendingHere(subscriptions) {
+  const remembered = readPendingSignup();
+  if (!remembered) return null;
+  return (
+    (subscriptions ?? []).find((item) => item.id === remembered.id) ||
+    (subscriptions ?? []).find((item) => item.email?.toLowerCase() === remembered.email.toLowerCase()) || {
+      id: remembered.id,
+      firstName: remembered.name,
+      lastName: "",
+      holder: remembered.name,
+      email: remembered.email,
+      status: "pending",
+    }
+  );
 }
 
 function AppSteps({ current }) {
-  const items = ["Sign up", "Approval", "License"];
+  const items = ["Sign up", "Approval", "Log in"];
   return (
     <ol className="auth-steps" aria-label="Activation">
       {items.map((label, index) => (
@@ -67,19 +68,18 @@ export function Login({
   bootStep = "",
   accountId = "",
 }) {
-  const open = gate ? approvedDesk(subscriptions) ?? resumeDesk(subscriptions) : resumeDesk(subscriptions);
+  const open = pendingHere(subscriptions);
   const mentorEntry = entry === "mentor";
   const [door, setDoor] = useState(mentorEntry ? "mentor" : "app");
   const [step, setStep] = useState(() => {
     if (bootStep) return bootStep;
     if (mentorEntry) return "signin";
-    if (gate) return gateStart(subscriptions);
-    if (!open) return "details";
-    if (open.status === "approved") return "key";
-    return "waiting";
+    if (open?.status === "approved" || open?.status === "active") return "signin";
+    if (open?.status === "pending") return "waiting";
+    return "details";
   });
   const [signupId, setSignupId] = useState(accountId || open?.id || "");
-  const [firstName, setFirstName] = useState(open?.firstName ?? "");
+  const [firstName, setFirstName] = useState(open?.firstName || open?.holder || "");
   const [lastName, setLastName] = useState(open?.lastName ?? "");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -116,12 +116,11 @@ export function Login({
     }
     const cleared = signup.status === "approved" || signup.status === "active";
     if (cleared && step === "waiting") {
-      licenseOpen.current = true;
-      setStep("key");
+      setStep("signin");
       return;
     }
     if (signup.status === "declined" && step === "waiting") setStep("declined");
-    if ((step === "signin" || step === "key") && !cleared && !licenseOpen.current) setStep("details");
+    if (step === "key" && !cleared && !licenseOpen.current) setStep("waiting");
   }, [signup, step, door]);
 
   async function continueDetails(event) {
@@ -159,27 +158,24 @@ export function Login({
       return;
     }
     const name = firstName.trim();
-    const surname = lastName.trim();
-    if (!name || !surname || !EMAIL.test(address)) {
-      setError("Enter your name, surname, and a valid email address.");
+    if (!name || !EMAIL.test(address)) {
+      setError("Enter your name and a valid email address.");
       return;
     }
-    try {
-      if (await onEmailUsed?.(address)) {
-        setError("This email is already used.");
-        return;
-      }
-    } catch {
-      setError("The desk did not respond. Try again.");
-      return;
-    }
-    const created = onSignup({ firstName: name, lastName: surname, email: address });
-    setSignupId(created.id);
-    setFirstName(created.firstName);
-    setLastName(created.lastName);
-    setEmail(created.email);
+    setChecking(true);
     setError("");
-    setStep("waiting");
+    try {
+      const created = await onSignup({ name, firstName: name, lastName: "", email: address });
+      setSignupId(created.id);
+      setFirstName(created.firstName || name);
+      setLastName(created.lastName || "");
+      setEmail(created.email);
+      redirectToPayment();
+    } catch (cause) {
+      setError(cause?.taken ? "This email is already used." : "The desk did not respond. Try again.");
+    } finally {
+      setChecking(false);
+    }
   }
 
   async function lookupKey(typed) {
@@ -281,13 +277,22 @@ export function Login({
     }
     const typed = compact(code);
     if (!typed) {
-      setError("Enter the license key.");
+      setError("Enter the licence key from your mentor.");
       return;
     }
     setChecking(true);
     setError("");
+    let desk = deskForEmail(subscriptions, address);
     let match;
     try {
+      const latest = await onCheckPaid?.({ email: address });
+      if (latest) desk = latest;
+      const gate = clientLoginGate(desk ? [desk] : [], address);
+      if (!gate.ok) {
+        setError(gate.reason);
+        return;
+      }
+      desk = gate.desk;
       match = await lookupKey(typed);
     } catch {
       setError("The desk did not respond. Try again.");
@@ -307,16 +312,8 @@ export function Login({
       setError("That license key does not match this email.");
       return;
     }
-    const desk = deskForEmail(subscriptions, address);
-    if (desk?.status === "pending") {
-      setError("Wait for an admin to approve this signup.");
-      return;
-    }
-    if (desk?.status === "declined") {
-      setError("This signup was declined.");
-      return;
-    }
     const problem = await onSignIn({ role: "app", email: address, key: match, signup: desk });
+    setCode("");
     if (problem) setError(problem);
   }
 
@@ -363,8 +360,7 @@ export function Login({
       }
       if (latest?.status === "approved" || latest?.status === "active") {
         if (latest.id) setSignupId(latest.id);
-        licenseOpen.current = true;
-        setStep("key");
+        setStep("signin");
         return;
       }
       setError("This signup is not approved yet.");
@@ -390,6 +386,15 @@ export function Login({
     }
     if (door === "app" && step !== "details") {
       setCode("");
+      const pending = readPendingSignup();
+      if (pending) {
+        setFirstName(pending.name || "");
+        setEmail(pending.email || "");
+      } else {
+        setFirstName("");
+        setLastName("");
+        setEmail("");
+      }
       setStep("details");
       return;
     }
@@ -536,7 +541,7 @@ export function Login({
             />
           </label>
           <label>
-            License key
+            Licence key
             <input
               className="license-input"
               value={code}
@@ -548,6 +553,7 @@ export function Login({
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck="false"
+              autoComplete="off"
             />
           </label>
           {error && <p className="form-error">{error}</p>}
@@ -707,19 +713,7 @@ export function Login({
                 setError("");
               }}
               placeholder="Name"
-              autoComplete="given-name"
-            />
-          </label>
-          <label>
-            Surname
-            <input
-              value={lastName}
-              onChange={(event) => {
-                setLastName(event.target.value);
-                setError("");
-              }}
-              placeholder="Surname"
-              autoComplete="family-name"
+              autoComplete="name"
             />
           </label>
           <label>
@@ -736,8 +730,8 @@ export function Login({
             />
           </label>
           {error && <p className="form-error">{error}</p>}
-          <button type="submit" className="auth-submit">
-            {gate ? "Activate app" : "Activate"}
+          <button type="submit" className="auth-submit" disabled={checking}>
+            {checking ? "Sending" : "Continue to payment"}
           </button>
           {appBack}
         </form>
@@ -766,11 +760,17 @@ export function Login({
           <AppSteps current={appStep} />
           <p className="auth-heading">{holder}</p>
           <p className="auth-sub">
-            This signup is on Subscriptions. An admin has to approve it before you can enter a license key.
+            Pay the R400 unlock, then wait for a super admin to approve this signup. After approval, log in with this email and the licence key from your mentor.
           </p>
           {error && <p className="form-error">{error}</p>}
-          <button type="button" className="auth-submit" onClick={confirmPaid} disabled={checking}>
-            {checking ? "Checking" : "I've paid"}
+          <a className="auth-submit" href={PAYSTACK_UNLOCK_URL}>
+            Pay the unlock
+          </a>
+          <button type="button" className="auth-quiet" onClick={confirmPaid} disabled={checking}>
+            {checking ? "Checking" : "Check approval"}
+          </button>
+          <button type="button" className="auth-quiet" onClick={() => openPage("app", "signin")}>
+            Log in
           </button>
           {appBack}
         </div>
