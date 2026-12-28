@@ -534,6 +534,16 @@ function connectOpened(session) {
   return Boolean(session.id) || session.code === "INVALID_ACCOUNT";
 }
 
+const CONNECT_BUDGET_MS = 52000;
+const PUBLIC_CONNECT_TIMEOUT = 30;
+const FALLBACK_CONNECT_TIMEOUT = 25;
+const CLUSTER_MEMBER_TIMEOUT = 20;
+const MIN_CONNECT_TIMEOUT = 10;
+
+function remainingConnectSeconds(deadline) {
+  return Math.floor((deadline - Date.now()) / 1000);
+}
+
 export async function connectBroker({ login, password, server, base, fetchImpl = fetch }) {
   const account = cleanLogin(login);
   const host = cleanServer(server);
@@ -542,10 +552,13 @@ export async function connectBroker({ login, password, server, base, fetchImpl =
     return { ok: false, reason: "Enter the MetaTrader account number and password." };
   }
   const root = String(base || brokerBase()).replace(/\/$/, "");
+  const deadline = Date.now() + CONNECT_BUDGET_MS;
   const endpoints = orderPublicAccess(await lookupPublicAccess(root, host, fetchImpl));
   let last = { id: "", code: "", reason: "That broker server could not be opened. Try another server.", refused: false };
 
-  for (const endpoint of endpoints.slice(0, 6)) {
+  for (const endpoint of endpoints.slice(0, 3)) {
+    const remaining = remainingConnectSeconds(deadline);
+    if (remaining < MIN_CONNECT_TIMEOUT) break;
     last = await brokerConnect(
       root,
       "/Connect",
@@ -554,13 +567,18 @@ export async function connectBroker({ login, password, server, base, fetchImpl =
         password: secret,
         host: endpoint.host,
         port: endpoint.port,
-        connectTimeoutSeconds: 8,
+        connectTimeoutSeconds: Math.min(PUBLIC_CONNECT_TIMEOUT, remaining),
       },
       fetchImpl,
     );
     if (last.refused) return { ok: false, reason: last.reason };
     if (last.id) return { ok: true, id: last.id, login: account, server: host };
     if (last.code === "INVALID_ACCOUNT") return { ok: false, reason: last.reason };
+  }
+
+  const remaining = remainingConnectSeconds(deadline);
+  if (remaining < MIN_CONNECT_TIMEOUT) {
+    return { ok: false, reason: last.reason || "The broker server did not respond. Try again." };
   }
 
   last = await brokerConnect(
@@ -570,7 +588,8 @@ export async function connectBroker({ login, password, server, base, fetchImpl =
       user: account,
       password: secret,
       server: host,
-      connectTimeoutSeconds: 15,
+      connectTimeoutSeconds: Math.min(FALLBACK_CONNECT_TIMEOUT, remaining),
+      connectTimeoutClusterMemberSeconds: Math.min(CLUSTER_MEMBER_TIMEOUT, remaining),
     },
     fetchImpl,
   );
