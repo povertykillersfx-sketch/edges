@@ -369,34 +369,169 @@ export async function sendMarketOrder({
   }
 }
 
+function normalizeCode(code) {
+  const value = String(code ?? "").trim().toUpperCase();
+  if (value === "65540") return "CONNECT_ERROR";
+  if (value === "65541") return "TIMEOUT";
+  return value;
+}
+
 function failureReason(code) {
-  if (code === "INVALID_ACCOUNT") {
+  const value = normalizeCode(code);
+  if (value === "INVALID_ACCOUNT") {
     return "The MetaTrader login was refused. Check the account, password, and server.";
   }
-  if (code === "CONNECT_ERROR") return "That broker server could not be opened. Try another server.";
+  if (value === "CONNECT_ERROR") return "That broker server could not be opened. Try another server.";
   return "The broker server did not respond. Try again.";
+}
+
+function ipv4Octets(host) {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return null;
+  const octets = match.slice(1).map(Number);
+  return octets.every((part) => part >= 0 && part <= 255) ? octets : null;
+}
+
+export function isPrivateBrokerHost(host) {
+  const name = String(host || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!name) return true;
+  if (name === "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name.endsWith(".internal")) {
+    return true;
+  }
+  if (name.includes(":") && (name === "::1" || name.startsWith("fc") || name.startsWith("fd") || name.startsWith("fe80:"))) {
+    return true;
+  }
+  const octets = ipv4Octets(name);
+  if (!octets) return false;
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+export function parseBrokerAccess(entry) {
+  const raw = String(entry || "").trim();
+  if (!raw) return null;
+  const split = raw.startsWith("[") ? raw.indexOf("]:") : raw.lastIndexOf(":");
+  const host = (split > 0 ? raw.slice(0, split) : raw).replace(/^\[|\]$/g, "").trim();
+  const port = split > 0 ? Number(raw.slice(split + (raw.startsWith("[") ? 2 : 1))) : 443;
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host, port };
+}
+
+export function publicBrokerAccess(payload, server) {
+  const wanted = String(server || "").trim().toLowerCase();
+  if (!wanted || !Array.isArray(payload)) return [];
+  const seen = new Set();
+  const endpoints = [];
+  for (const item of payload) {
+    for (const row of Array.isArray(item?.results) ? item.results : []) {
+      if (String(row?.name || "").trim().toLowerCase() !== wanted) continue;
+      for (const entry of Array.isArray(row?.access) ? row.access : []) {
+        const parsed = parseBrokerAccess(entry);
+        if (!parsed || isPrivateBrokerHost(parsed.host)) continue;
+        const key = `${parsed.host.toLowerCase()}:${parsed.port}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        endpoints.push(parsed);
+      }
+    }
+  }
+  return endpoints;
+}
+
+function orderPublicAccess(endpoints) {
+  const first = [];
+  const rest = [];
+  const seenHost = new Set();
+  for (const item of endpoints) {
+    const key = item.host.toLowerCase();
+    if (seenHost.has(key)) rest.push(item);
+    else {
+      seenHost.add(key);
+      first.push(item);
+    }
+  }
+  return [...first, ...rest];
+}
+
+function searchQueries(server) {
+  const name = String(server || "").trim();
+  const queries = [];
+  const add = (value) => {
+    const query = String(value || "").trim().slice(0, 40);
+    if (query.length >= 2 && !queries.includes(query)) queries.push(query);
+  };
+  add(name);
+  add(name.split("-")[0]);
+  add(name.replace(/[^A-Za-z0-9]+/g, " ").trim());
+  return queries;
+}
+
+async function lookupPublicAccess(root, server, fetchImpl) {
+  for (const query of searchQueries(server)) {
+    try {
+      const url = new URL("/Search", `${root}/`);
+      url.searchParams.set("company", query);
+      const response = await fetchImpl(url, { headers: { accept: "application/json" } });
+      if (!response.ok) continue;
+      const payload = await response.json().catch(() => null);
+      const endpoints = publicBrokerAccess(payload, server);
+      if (endpoints.length) return endpoints;
+    } catch {
+      continue;
+    }
+  }
+  return [];
 }
 
 async function readSession(response) {
   const text = await response.text();
   const trimmed = text.trim();
-  if (!trimmed) return { id: "", reason: "The broker server did not respond. Try again." };
+  if (!trimmed) return { id: "", code: "", reason: "The broker server did not respond. Try again." };
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const data = JSON.parse(trimmed);
       if (typeof data === "string") {
         const id = cleanSession(data);
         return id
-          ? { id, reason: "" }
-          : { id: "", reason: "The broker server did not respond. Try again." };
+          ? { id, code: "", reason: "" }
+          : { id: "", code: "", reason: "The broker server did not respond. Try again." };
       }
-      return { id: "", reason: failureReason(String(data?.code || "")) };
+      const code = normalizeCode(data?.code);
+      return { id: "", code, reason: failureReason(code) };
     } catch {
-      return { id: "", reason: "The broker server did not respond. Try again." };
+      return { id: "", code: "", reason: "The broker server did not respond. Try again." };
     }
   }
   const id = cleanSession(trimmed.replace(/^"|"$/g, ""));
-  return id ? { id, reason: "" } : { id: "", reason: "The broker server did not respond. Try again." };
+  return id ? { id, code: "", reason: "" } : { id: "", code: "", reason: "The broker server did not respond. Try again." };
+}
+
+async function brokerConnect(root, path, params, fetchImpl) {
+  const url = new URL(path, `${root}/`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: { accept: "application/json, text/plain" },
+    });
+  } catch {
+    return { id: "", code: "", reason: "The broker server did not respond. Try again.", refused: false };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { id: "", code: "", reason: "The broker server refused the connection.", refused: true };
+  }
+  const session = await readSession(response);
+  return { ...session, refused: false };
+}
+
+function connectOpened(session) {
+  return Boolean(session.id) || session.code === "INVALID_ACCOUNT";
 }
 
 export async function connectBroker({ login, password, server, base, fetchImpl = fetch }) {
@@ -407,28 +542,44 @@ export async function connectBroker({ login, password, server, base, fetchImpl =
     return { ok: false, reason: "Enter the MetaTrader account number and password." };
   }
   const root = String(base || brokerBase()).replace(/\/$/, "");
-  let response;
-  try {
-    const url = new URL("/ConnectEx", `${root}/`);
-    url.searchParams.set("user", account);
-    url.searchParams.set("password", secret);
-    url.searchParams.set("server", host);
-    url.searchParams.set("connectTimeoutSeconds", "45");
-    response = await fetchImpl(url, {
-      method: "GET",
-      headers: { accept: "application/json, text/plain" },
-    });
-  } catch {
-    return { ok: false, reason: "The broker server did not respond. Try again." };
+  const endpoints = orderPublicAccess(await lookupPublicAccess(root, host, fetchImpl));
+  let last = { id: "", code: "", reason: "That broker server could not be opened. Try another server.", refused: false };
+
+  for (const endpoint of endpoints.slice(0, 6)) {
+    last = await brokerConnect(
+      root,
+      "/Connect",
+      {
+        user: account,
+        password: secret,
+        host: endpoint.host,
+        port: endpoint.port,
+        connectTimeoutSeconds: 8,
+      },
+      fetchImpl,
+    );
+    if (last.refused) return { ok: false, reason: last.reason };
+    if (last.id) return { ok: true, id: last.id, login: account, server: host };
+    if (last.code === "INVALID_ACCOUNT") return { ok: false, reason: last.reason };
   }
-  if (response.status === 401 || response.status === 403) {
-    return { ok: false, reason: "The broker server refused the connection." };
+
+  last = await brokerConnect(
+    root,
+    "/ConnectEx",
+    {
+      user: account,
+      password: secret,
+      server: host,
+      connectTimeoutSeconds: 15,
+    },
+    fetchImpl,
+  );
+  if (last.refused) return { ok: false, reason: last.reason };
+  if (last.id) return { ok: true, id: last.id, login: account, server: host };
+  if (connectOpened(last) || last.reason) {
+    return { ok: false, reason: last.reason || "That broker server could not be opened. Try another server." };
   }
-  const session = await readSession(response);
-  if (!session.id) {
-    return { ok: false, reason: session.reason || "That broker server could not be opened. Try another server." };
-  }
-  return { ok: true, id: session.id, login: account, server: host };
+  return { ok: false, reason: "That broker server could not be opened. Try another server." };
 }
 
 export async function stopBroker({ id, base, fetchImpl = fetch }) {
