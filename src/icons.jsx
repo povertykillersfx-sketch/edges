@@ -44,6 +44,21 @@ export function IconSymbols() {
   );
 }
 
+export function IconBack() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M15 5.5 8.5 12 15 18.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function IconHome() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

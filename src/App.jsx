@@ -29,10 +29,10 @@ import {
 } from "./session.js";
 import { clearPendingSignup, redirectToPayment, rememberPendingSignup } from "./payment.js";
 import {
+  IconBack,
   IconHome,
   IconRemove,
   IconScan,
-  IconSettings,
   IconStart,
   IconStop,
   IconSymbols,
@@ -944,6 +944,8 @@ export default function App() {
               onPassword={setMt5Password}
               onConnect={connectMt5}
               onDisconnect={disconnectMt5}
+              onBack={() => selectTab("home")}
+              onSecretTap={noteSettingsTap}
             />
           )}
           {tab === "settings" && (
@@ -1012,15 +1014,8 @@ export default function App() {
 
         <nav className="tabbar" aria-label="Primary">
           <TabButton id="home" label="Home" current={tab} onSelect={selectTab} icon={<IconHome />} />
-          <TabButton id="scan" label="Scanner" current={tab} onSelect={selectTab} icon={<IconScan />} />
-          <TabButton id="tape" label="MetaTrader" current={tab} onSelect={selectTab} icon={<IconTape />} />
-          <TabButton
-            id="settings"
-            label="Settings"
-            current={tab}
-            onSelect={selectTab}
-            icon={<IconSettings />}
-          />
+          <TabButton id="scan" label="Chart scanner" current={tab} onSelect={selectTab} icon={<IconScan />} />
+          <TabButton id="tape" label="Connect your broker" current={tab} onSelect={selectTab} icon={<IconTape />} />
         </nav>
       </div>
     </div>
@@ -1205,7 +1200,24 @@ function formatLevel(symbol, value, digits) {
   return formatPrice(symbol, Number(value));
 }
 
-function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, onDisconnect }) {
+function formatMoney(value) {
+  if (value == null || !Number.isFinite(Number(value))) return "—";
+  return Number(value).toLocaleString("en-ZA", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatClock(date) {
+  return date.toLocaleTimeString("en-ZA", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, onDisconnect, onBack, onSecretTap }) {
   const [query, setQuery] = useState(mt5.server || "");
   const [brokers, setBrokers] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -1213,6 +1225,8 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
   const [openTrades, setOpenTrades] = useState([]);
   const [openState, setOpenState] = useState("idle");
   const [openError, setOpenError] = useState("");
+  const [account, setAccount] = useState({ balance: null, equity: null, currency: "", company: "" });
+  const [now, setNow] = useState(() => new Date());
   const searchId = useRef(0);
   const disconnectRef = useRef(onDisconnect);
   disconnectRef.current = onDisconnect;
@@ -1261,6 +1275,7 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
       setOpenTrades([]);
       setOpenState("idle");
       setOpenError("");
+      setAccount({ balance: null, equity: null, currency: "", company: "" });
       return undefined;
     }
     let cancelled = false;
@@ -1280,9 +1295,15 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
           setOpenState("error");
           return;
         }
+        setAccount({
+          balance: result.balance ?? null,
+          equity: result.equity ?? null,
+          currency: typeof result.currency === "string" ? result.currency : "",
+          company: typeof result.company === "string" ? result.company : "",
+        });
         setOpenTrades(Array.isArray(result.trades) ? result.trades : []);
-        setOpenError("");
-        setOpenState("ready");
+        setOpenError(result.tradesError || "");
+        setOpenState(result.tradesError ? "error" : "ready");
       } catch {
         if (cancelled) return;
         setOpenError("The broker server did not respond. Try again.");
@@ -1293,9 +1314,11 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
     }
     load();
     const timer = setInterval(load, 5000);
+    const clock = setInterval(() => setNow(new Date()), 1000);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      clearInterval(clock);
     };
   }, [mt5.connected, mt5.accountId]);
 
@@ -1307,27 +1330,54 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
   }
 
   const floating = openTrades.reduce((sum, trade) => sum + Number(trade.pnl || 0), 0);
+  const brokerName = account.company || mt5.server || "Broker";
+  const brokerInitial = brokerName.trim().charAt(0).toUpperCase() || "B";
+  const currency = account.currency || "";
+  const liveLine = currency ? `LIVE MT5 · ${currency}` : "LIVE MT5";
 
   return (
-    <section className="page">
-      <header className="page-head">
+    <section className="page broker-page">
+      <header className="broker-head">
+        <button type="button" className="broker-back" onClick={onBack} aria-label="Back">
+          <IconBack />
+        </button>
         <div>
-          <p className="eyebrow">Account</p>
-          <h2>MetaTrader</h2>
+          <p className="broker-kicker" onClick={onSecretTap}>
+            EDGES
+          </p>
+          <h2 onClick={onSecretTap}>Connect broker</h2>
         </div>
-        <span className={`live-pill ${mt5.connected ? "on" : ""}`}>
-          {mt5.connected ? "Connected" : "Offline"}
-        </span>
       </header>
+      <p className="broker-sub">Live MT5 session — balance, equity, and open trades from your linked account.</p>
 
       {mt5.connected ? (
         <>
-          <div className="account-card">
-            <p className="setting-title">Account {mt5.login}</p>
-            <p className="setting-copy">{mt5.server}</p>
-            <button type="button" className="text-btn" onClick={onDisconnect}>
-              Disconnect
-            </button>
+          <div className="broker-account">
+            <span className="broker-avatar" aria-hidden="true">
+              {brokerInitial}
+            </span>
+            <div className="broker-account-copy">
+              <p className="broker-name">{brokerName}</p>
+              <p className="broker-login">Login {mt5.login}</p>
+              <p className="broker-login">{currency ? `Live MT5 · ${currency}` : "Live MT5"}</p>
+            </div>
+            <span className="broker-pill">Connected</span>
+          </div>
+          <p className="broker-live">
+            <span>{liveLine}</span>
+            <time dateTime={now.toISOString()}>{formatClock(now)}</time>
+          </p>
+          <div className="broker-metrics">
+            <article>
+              <p>Balance</p>
+              <strong>{formatMoney(account.balance)}</strong>
+              <span>{currency || "—"}</span>
+            </article>
+            <article>
+              <p>Equity</p>
+              <strong>{formatMoney(account.equity)}</strong>
+              <span>{currency || "—"}</span>
+            </article>
           </div>
           <section className="open-pnl" aria-labelledby="open-pnl-title">
             <header className="open-pnl-head">
@@ -1370,6 +1420,9 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
               </ul>
             )}
           </section>
+          <button type="button" className="broker-disconnect" onClick={onDisconnect}>
+            Disconnect
+          </button>
         </>
       ) : (
         <form
@@ -1434,7 +1487,6 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
           </button>
         </form>
       )}
-
     </section>
   );
 }

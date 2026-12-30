@@ -320,6 +320,79 @@ export async function listOpenedOrders({ sessionId, base, fetchImpl = fetch }) {
   }
 }
 
+function unwrapRecord(data) {
+  if (data && typeof data === "object" && data.result && typeof data.result === "object" && !Array.isArray(data.result)) {
+    return data.result;
+  }
+  return data && typeof data === "object" ? data : null;
+}
+
+function readMoneyField(row, ...keys) {
+  for (const key of keys) {
+    const value = Number(row?.[key]);
+    if (Number.isFinite(value)) return Math.round(value * 100) / 100;
+  }
+  return null;
+}
+
+function readTextField(row, ...keys) {
+  for (const key of keys) {
+    const value = String(row?.[key] ?? "").trim();
+    if (value) return value.slice(0, 80);
+  }
+  return "";
+}
+
+export async function readAccountSnapshot({ sessionId, base, fetchImpl = fetch }) {
+  const id = cleanSession(sessionId);
+  if (!id) return { ok: false, reason: "Connect MetaTrader before reading the account." };
+  const root = String(base || brokerBase()).replace(/\/$/, "");
+  try {
+    const [summaryCall, detailsCall] = await Promise.all([
+      brokerGet(root, "/AccountSummary", { id }, fetchImpl),
+      brokerGet(root, "/AccountDetails", { id }, fetchImpl),
+    ]);
+    if (lostSession(summaryCall.data) || lostSession(detailsCall.data)) {
+      return { ok: false, lost: true, reason: "Connect MetaTrader before reading the account." };
+    }
+    const summary = unwrapRecord(summaryCall.data);
+    const details = unwrapRecord(detailsCall.data);
+    if (
+      (!summaryCall.response.ok && !detailsCall.response.ok) ||
+      (summary?.code && details?.code) ||
+      (!summary && !details)
+    ) {
+      return { ok: false, reason: "Could not read balance and equity." };
+    }
+    return {
+      ok: true,
+      balance: readMoneyField(summary, "balance", "Balance") ?? readMoneyField(details, "balance", "Balance"),
+      equity: readMoneyField(summary, "equity", "Equity"),
+      currency: readTextField(summary, "currency", "Currency") || readTextField(details, "currency", "Currency"),
+      company: readTextField(details, "company", "Company") || readTextField(details, "serverName", "ServerName"),
+    };
+  } catch {
+    return { ok: false, reason: "The broker server did not respond. Try again." };
+  }
+}
+
+export async function readLinkedDesk({ sessionId, base, fetchImpl = fetch }) {
+  const orders = await listOpenedOrders({ sessionId, base, fetchImpl });
+  if (orders.lost) return orders;
+  const account = await readAccountSnapshot({ sessionId, base, fetchImpl });
+  if (account.lost) return { ok: false, lost: true, reason: "Connect MetaTrader before reading trades." };
+  if (!orders.ok && !account.ok) return orders;
+  return {
+    ok: true,
+    trades: orders.ok ? orders.trades : [],
+    tradesError: orders.ok ? "" : orders.reason,
+    balance: account.ok ? account.balance : null,
+    equity: account.ok ? account.equity : null,
+    currency: account.ok ? account.currency : "",
+    company: account.ok ? account.company : "",
+  };
+}
+
 export async function sendMarketOrder({
   sessionId,
   symbol,
@@ -625,7 +698,7 @@ export default async function handler(req, res) {
   const body = readJson(req);
   try {
     if (req.method === "GET") {
-      const result = await listOpenedOrders({ sessionId: requestSessionId(req, body), base: brokerBase() });
+      const result = await readLinkedDesk({ sessionId: requestSessionId(req, body), base: brokerBase() });
       res.status(result.ok ? 200 : result.lost ? 401 : 422).json(result);
       return;
     }

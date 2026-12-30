@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { chartKey, readChart } from "./api/readChart.js";
 import { searchBrokers } from "./api/brokers.js";
-import { brokerBase, connectBroker, listOpenedOrders, stopBroker } from "./api/mt5.js";
+import { brokerBase, connectBroker, readLinkedDesk, stopBroker } from "./api/mt5.js";
 import { armPendingPlan, createPendingPlan, createSymbolPlan, openPlanTrades } from "./api/tradePlans.js";
 
 function readJsonBody(req) {
@@ -134,7 +134,7 @@ function brokerApi() {
         try {
           if (req.method === "GET") {
             const sessionId = new URL(req.url || "/", "http://desk.local").searchParams.get("id") || "";
-            const result = await listOpenedOrders({ sessionId, base: brokerBase() });
+            const result = await readLinkedDesk({ sessionId, base: brokerBase() });
             sendJson(res, result.ok ? 200 : result.lost ? 401 : 422, result);
             return;
           }
