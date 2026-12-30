@@ -31,6 +31,7 @@ import { clearPendingSignup, redirectToPayment, rememberPendingSignup } from "./
 import {
   IconBack,
   IconHome,
+  IconLink,
   IconRemove,
   IconScan,
   IconStart,
@@ -1200,12 +1201,13 @@ function formatLevel(symbol, value, digits) {
   return formatPrice(symbol, Number(value));
 }
 
-function formatMoney(value) {
+function formatMoney(value, currency) {
   if (value == null || !Number.isFinite(Number(value))) return "—";
-  return Number(value).toLocaleString("en-ZA", {
+  const amount = Number(value).toLocaleString("en-ZA", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+  return String(currency || "").toUpperCase() === "ZAR" ? `R ${amount}` : amount;
 }
 
 function formatClock(date) {
@@ -1370,12 +1372,12 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
           <div className="broker-metrics">
             <article>
               <p>Balance</p>
-              <strong>{formatMoney(account.balance)}</strong>
+              <strong>{formatMoney(account.balance, currency)}</strong>
               <span>{currency || "—"}</span>
             </article>
             <article>
               <p>Equity</p>
-              <strong>{formatMoney(account.equity)}</strong>
+              <strong>{formatMoney(account.equity, currency)}</strong>
               <span>{currency || "—"}</span>
             </article>
           </div>
@@ -1421,6 +1423,7 @@ function Tape({ mt5, password, phase, error, onChange, onPassword, onConnect, on
             )}
           </section>
           <button type="button" className="broker-disconnect" onClick={onDisconnect}>
+            <IconLink />
             Disconnect
           </button>
         </>

@@ -3508,11 +3508,11 @@ button {
 }
 
 .app-desk .tab.on {
-  color: var(--lime-bright);
+  color: #ef4444;
 }
 
 .app-desk .tab.on svg {
-  color: var(--lime);
+  color: #ef4444;
 }
 
 .app-desk .connect-btn,
@@ -3654,7 +3654,7 @@ button {
   grid-template-columns: 44px 1fr auto;
   align-items: center;
   gap: 12px;
-  border: 1px solid #1e293b;
+  border: 1px solid #22c55e;
   background: #0c1424;
   border-radius: 18px;
   padding: 14px;
@@ -3733,7 +3733,7 @@ button {
 }
 
 .broker-metrics article {
-  border: 1px solid #1e293b;
+  border: 1px solid #ef4444;
   background: #0c1424;
   border-radius: 18px;
   padding: 14px;
@@ -3757,12 +3757,21 @@ button {
 
 .broker-disconnect {
   width: 100%;
-  border: 1px solid rgba(248, 113, 113, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #ef4444;
   border-radius: 16px;
-  background: rgba(127, 29, 29, 0.28);
-  color: #fecaca;
+  background: transparent;
+  color: #ef4444;
   font-weight: 700;
   padding: 14px 16px;
+}
+
+.broker-disconnect svg {
+  width: 18px;
+  height: 18px;
 }
 
 .app-desk .broker-back:focus-visible,
